@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Ad, api, Category, Match, Reason, Signal } from '@/lib/api';
+import { isExternal } from '@/lib/catalog';
 import { s } from '@/lib/ui';
 import { MatchCard } from './MatchCard';
 import { bothMine, decideMatch, DECISION_LABELS, otherSideNote } from './MatchDecision';
@@ -50,7 +51,7 @@ export function AdMatches({ ad, onChanged }: { ad: Ad & { own: boolean; matches:
       {ad.matches.length === 0 && <Text style={s.muted}>{empty}</Text>}
       {ad.matches.map((m) => (
         <MatchCard key={m.id} ad={m.other} score={m.score} reasons={m.reasons} signals={m.signals} note={otherSideNote(m, ad.category)}
-          rejectLabel={labels.reject} acceptLabel={m.status === 'confirmed' ? 'Вы подтвердили · написать' : labels.accept}
+          rejectLabel={labels.reject} acceptLabel={m.status === 'confirmed' ? `Вы подтвердили · ${isExternal(m.other) ? 'связаться' : 'написать'}` : labels.accept}
           onReject={() => decide(m, 'rejected')} onAccept={() => decide(m, 'confirmed')} />
       ))}
     </View>

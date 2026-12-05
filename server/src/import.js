@@ -14,6 +14,8 @@ const CATEGORY_WORDS = [
 ];
 const PHONE = /(?<![\d+])(?:\+\s*7|8)[\s()-]*(?:\d[\s()-]*){9}\d(?!\d)/;
 const ADDRESS = /(?<![а-яё])(?:ул\.|улиц[аеы]|мкр|микрорайон|проспект|пр\.|пр-т|возле|рядом с|у трц|трц)[^,.!?;\n]*/i;
+// "возле ТРЦ на Розыбакиева весь вечер" → "возле ТРЦ на Розыбакиева": time words end the address.
+const TIME_TAIL = /\s+(?:весь|всю|вчера|сегодня|позавчера|утром|днём|днем|вечером|ночью)(?:\s.*)?$/i;
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}‍️]/gu;
 
 const clean = (line) => line.replace(EMOJI, '').replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
@@ -52,6 +54,8 @@ function lostAt(t, now) {
 
 /** Up to the first sentence end (not after "ул.", "мкр.", "пр.", "д.") or 70 characters at a word boundary. */
 function shortTitle(line) {
+  // "СРОЧНО! Нашли пса…" → "Нашли пса…": a one-word sentence up front is a shout, not a title.
+  line = line.replace(/^(?:(?!(?:ул|мкр|пр|д)\.)\p{L}+[.!?]+\s+)+/iu, '') || line;
   const end = [...line.matchAll(/[.!?]+(?=\s|$)/g)].find((m) => !/(?:^|\s)(?:ул|мкр|пр|д)$/i.test(line.slice(0, m.index)));
   let t = end ? line.slice(0, end.index) : line;
   if (t.length > 70) t = t.slice(0, 71).replace(/\s+\S*$/, '').slice(0, 70);
@@ -73,7 +77,7 @@ export function parseExternal(text, { source, source_url } = {}, now = Date.now(
     phone: phone(text),
     lost_at: lostAt(t, now),
     district: districtOf({ address: text }),
-    address: address ? clean(address).slice(0, 200) : null,
+    address: address ? clean(address).replace(TIME_TAIL, '').slice(0, 200) : null,
     attrs: validAttrs(extractFromText(text)),
     source: SOURCES.includes(source) && source !== 'lapka' ? source : sourceOf(source_url),
     source_url: source_url || null,

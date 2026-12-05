@@ -56,6 +56,9 @@ test('parseExternal: Telegram, OLX and WhatsApp posts', () => {
   const long = parseExternal('нашли хаски рыже белый крупный в ошейнике бегал по орбите позавчера сейчас у нас тел 87000000104', {}, NOW);
   assert.equal(long.title, 'Нашли хаски рыже белый крупный в ошейнике бегал по орбите позавчера'); // ≤ 70, word boundary
   assert.equal(parseExternal('Найдена собака у д. 5 по ул. Абая. Хозяин, звоните', {}, NOW).title, 'Найдена собака у д. 5 по ул. Абая');
+  assert.equal(parseExternal('Подобрали пса, бегал возле ТРЦ на Розыбакиева весь вечер, голодный', {}, NOW).address, 'возле ТРЦ на Розыбакиева');
+  assert.equal(parseExternal('СРОЧНО! Нашли рыжего пса, ул. Розыбакиева', {}, NOW).title, 'Нашли рыжего пса, ул. Розыбакиева');
+  assert.equal(parseExternal('🆘 Внимание!!! Помогите! Пропала кошка Муся. Звоните', {}, NOW).title, 'Пропала кошка Муся');
 
   assert.equal(parseExternal('кошка 31.12.2026', {}, NOW).lost_at, null); // explicit future year
   assert.equal(new Date(parseExternal('пропала 28.12', {}, NOW).lost_at).getFullYear(), 2025); // last December
