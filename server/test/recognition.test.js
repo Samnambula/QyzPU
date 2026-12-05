@@ -25,6 +25,51 @@ test('text: Kazakh words are matched as whole words', () => {
   assert.equal(extractFromText('күшік').age, 'young');
 });
 
+test('round 2: words people use on OLX/Telegram', () => {
+  // the table from docs/team/round2/03-askar.md
+  const rex = extractFromText('рыжеватый кобель среднего роста, тёмный ошейник');
+  assert.equal(rex.species, 'dog');
+  assert.deepEqual(rex.colors, ['ginger']);
+  assert.deepEqual(extractFromText('кошечка-черепашка, белые лапки').colors, ['tricolor']);
+  assert.equal(extractFromText('средняя бежевая собака, ладит с кошками').species, 'dog');
+  assert.deepEqual(extractFromText('волнистый попугай голубой').colors, ['gray']);
+  for (const t of ['кобелёк', 'сучка', 'псина']) assert.equal(extractFromText(t).species, 'dog', t);
+  for (const t of ['сероватый', 'беловатая', 'коричневатый', 'калико', 'черепаховый окрас']) assert.ok(extractFromText(t).colors?.length, t);
+  assert.deepEqual(extractFromText('серьги и сердце'), {});
+});
+
+test('round 2: species is the main animal word, not a companion or comparison', () => {
+  assert.equal(extractFromText('собака, ладит с кошками').species, 'dog');
+  assert.equal(extractFromText('кошка, не боится собак').species, 'cat');
+  assert.equal(extractFromText('Пропал кот! Похож на маленькую собачку').species, 'cat');
+  assert.equal(extractFromText('Найдена собака').species, 'dog');
+  assert.equal(extractFromText('кот как хаски').species, 'cat');
+});
+
+test('round 2: Kazakh instrumental case', () => {
+  assert.equal(extractFromText('итпен').species, 'dog');
+  assert.equal(extractFromText('мысықпен').species, 'cat');
+  assert.deepEqual(extractFromText('күшікпен'), { species: 'dog', age: 'young' });
+});
+
+test('round 2: every demo-external post about a dog says dog; the Telegram Rex post is ginger', async () => {
+  const { readFileSync } = await import('node:fs');
+  const posts = JSON.parse(readFileSync(new URL('../demo-external.json', import.meta.url), 'utf8'));
+  const dogWords = /собак|пес|пёс|кобел|хаски/i;
+  for (const p of posts.filter((x) => dogWords.test(x.text))) assert.equal(extractFromText(p.text).species, 'dog', p.text.slice(0, 60));
+  const tg = posts.find((p) => /рыжеват/i.test(p.text));
+  assert.deepEqual(extractFromText(tg.text).colors, ['ginger']);
+});
+
+test('round 2: no "tricolor" from a bird photo', async () => {
+  const { analyzeImage } = await import('../src/ai.js');
+  const { fileURLToPath } = await import('node:url');
+  const r = await analyzeImage(fileURLToPath(new URL('../demo-photos/cockatiel.jpg', import.meta.url)));
+  if (!r) return; // model unavailable offline: nothing to check
+  assert.equal(r.attrs.species, 'bird');
+  assert.ok(!r.attrs.colors.includes('tricolor'), JSON.stringify(r.attrs.colors));
+});
+
 test('validAttrs keeps only contract keys and values; mergeAttrs unions marks', () => {
   assert.deepEqual(
     validAttrs({ species: 'cat', breed: 'husky', colors: ['ginger', 'pink', 'ginger'], marks: ['collar', 'x'], age: 'old', size: 3, extra: 1 }),
