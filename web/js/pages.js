@@ -1,7 +1,7 @@
 import {
   ago, api, ATTR, attrsText, CATEGORY, dateTime, DISTRICT, districtShort, isExternal, money, noteLink, photoUrl, PLATFORMS, safeUrl, SOURCE,
 } from './api.js';
-import { initial, session, signOut } from './app.js';
+import { askLogin, initial, session, signOut } from './app.js';
 import {
   $, $$, adCard, adMarkers, ALMATY, attempt, badge, bindChips, bindDecisions, chips, chipValue, here, html, icon, makeMap,
   matchCard, mountAttrs, readAttrs, recognitionSummary, render, sourceBadge, toast,
@@ -53,7 +53,7 @@ async function ads(root) {
         <button class="btn ghost" data-reset>Сбросить фильтры</button>
       </div>
     </div>
-    <div class="muted small" data-count></div><div class="grid" data-list></div>
+    <div class="muted small" data-count></div><div class="grid rows" data-list></div>
   </div>`);
 
   const box = $('.filters', root);
@@ -199,7 +199,7 @@ async function adPage(root, id) {
 
   const m = hasPlace && makeMap($('.ad-map', root), { center: ad, zoom: 15, still: true, markers: adMarkers([ad]) });
   const on = (sel, fn) => { const el = $(sel, root); if (el) el.onclick = fn; };
-  on('[data-chat]', () => attempt(async () => { location.hash = `#/chats/${(await api(`/ads/${ad.id}/chat`, { body: {} })).id}`; }));
+  on('[data-chat]', () => (session.user ? attempt(async () => { location.hash = `#/chats/${(await api(`/ads/${ad.id}/chat`, { body: {} })).id}`; }) : askLogin()));
   on('[data-status]', () => attempt(async () => { await api(`/ads/${ad.id}`, { method: 'PATCH', body: { status: ad.status === 'active' ? 'closed' : 'active' } }); adPage(root, id); }));
   on('[data-delete]', () => confirm('Удалить объявление? Его фото, совпадения и переписка по нему будут удалены навсегда. Это нельзя отменить.')
     && attempt(async () => { await api(`/ads/${ad.id}`, { method: 'DELETE' }); location.hash = '#/mine'; }));
@@ -352,7 +352,7 @@ async function mine(root, _id, query) {
   const status = query.get('status') ?? '';
   const [list, pairs] = await Promise.all([api('/ads?mine=1'), api(`/matches${status ? `?status=${status}` : ''}`)]);
   render(root, html`<h1>Мои объявления</h1>
-    ${list.length ? html`<div class="grid">${list.map((a) => adCard(a))}</div>` : html`<div class="empty">У вас пока нет объявлений</div>`}
+    ${list.length ? html`<div class="grid rows">${list.map((a) => adCard(a))}</div>` : html`<div class="empty">У вас пока нет объявлений</div>`}
     <h2 id="matches">Совпадения</h2>
     <div class="tabs">${[['', 'Актуальные'], ['new', 'Новые'], ['confirmed', 'Подтверждённые'], ['rejected', 'Отклонённые']].map(([k, l]) =>
       html`<a class="tab${status === k ? ' on' : ''}" href="#/mine${k ? `?status=${k}` : ''}">${l}</a>`)}</div>

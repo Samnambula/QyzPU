@@ -13,7 +13,6 @@ export const html = (strs, ...vals) => new Html(strs.reduce((out, s, i) => out +
 const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
@@ -53,8 +52,9 @@ export function adCard(ad, right = '') {
   return html`<a class="card ad-card${ad.status === 'closed' ? ' closed' : ''}" href="#/ad/${ad.id}">
     ${ad.photo ? html`<img src="${photoUrl(ad.photo)}" alt="" loading="lazy">` : html`<div class="noimg">Нет фото</div>`}
     <div class="ad-body">
-      <div class="row wrap">${badge(ad.category)}${isExternal(ad) ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">закрыто</span>` : ''}<span class="grow"></span>${right}</div>
       <b class="ad-title">${ad.title}</b>
+      <div class="row wrap">${badge(ad.category)}${isExternal(ad) ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">закрыто</span>` : ''}<span class="grow"></span>${right}</div>
+      ${ad.description ? html`<p class="ad-desc">${ad.description}</p>` : ''}
       ${attrs ? html`<span class="muted">${attrs}</span>` : ''}
       ${ad.reward ? html`<span class="reward">Награда ${money(ad.reward)}</span>` : ''}
       <span class="muted small">${[place, ago(ad.lost_at ?? ad.created_at)].filter(Boolean).join(' · ')}</span>

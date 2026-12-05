@@ -1,7 +1,7 @@
 import { api, getToken, noteLink, setToken } from './api.js';
-import { $, $$, attempt, html, icon, render, toast } from './ui.js';
+import { $, $$, attempt, html, icon, toast } from './ui.js';
 import { pages } from './pages.js';
-import { CONSENT_KEY, privacyHtml, welcome } from './more.js';
+import { CONSENT_KEY, welcome } from './more.js';
 
 export const session = { user: null };
 
@@ -9,44 +9,30 @@ const NAV = [['ads', 'Объявления'], ['map', 'Карта'], ['mine', '�
 
 export const initial = (name) => (name?.trim()[0] ?? '?').toUpperCase();
 
+// A guest sees these pages; any other one asks to sign in (the server also only lets guests read ads).
+const PUBLIC = new Set(['ads', 'map', 'ad', 'privacy']);
+const AFTER_LOGIN = 'after_login'; // where a guest was heading when sign-in was asked for
+
 function shell() {
-  if ($('#main')) return;
+  const mode = session.user ? 'user' : 'guest';
+  if ($('#main') && document.body.dataset.shell === mode) return;
+  const nav = session.user ? [...NAV, ...(session.user.role === 'admin' ? [['admin', 'Админ-панель']] : [])] : NAV.filter(([k]) => PUBLIC.has(k));
+  document.body.dataset.shell = mode; // not data-mode: the sign-in tabs bind every [data-mode] element
   document.body.innerHTML = String(html`
     <header class="top">
-      <button class="menu" aria-controls="side" title="Меню">${icon('menu')}</button>
       <a class="logo" href="#/ads"><img src="/logo.png" alt="">Лапка</a>
-      <span class="grow"></span>
-      <a class="btn ghost help" href="#/support" data-nav="support" aria-label="Поддержка">${icon('help')}<span class="wide-only">Поддержка</span></a>
-      <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
-      <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
+      <nav class="top-nav" aria-label="Разделы">${nav.map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav>
+      ${session.user ? html`
+        <a class="btn ghost help" href="#/support" data-nav="support" aria-label="Поддержка">${icon('help')}<span class="wide-only">Поддержка</span></a>
+        <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
+        <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>`
+      : html`<a class="btn login-btn" href="#/login">Войти</a>`}
     </header>
-    <div class="layout">
-      <aside class="side" id="side"><nav>${[...NAV, ...(session.user.role === 'admin' ? [['admin', 'Админ-панель']] : [])]
-        .map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav></aside>
-      <div class="scrim"></div>
-      <main id="main"></main>
-    </div>
+    <div class="layout"><main id="main"></main></div>
     <a class="fab" href="#/new" aria-label="Создать объявление">${icon('plus')}<span class="wide-only">Создать объявление</span></a>`);
+  if (!session.user) return;
   $('.avatar').textContent = initial(session.user.name);
-  const restore = () => setNav(!phone.matches && localStorage.getItem('nav') !== 'closed', false);
-  restore();
-  phone.onchange = restore;
-  $('.menu').onclick = () => setNav(document.body.classList.contains('nav-closed'));
-  $('.scrim').onclick = () => setNav(false);
   pollNotifications();
-}
-
-// On a phone the panel is a drawer over the page: closed at start, not remembered.
-const phone = matchMedia('(max-width: 760px)');
-
-/** Opens or closes the left panel; on a computer the choice is remembered between visits. */
-function setNav(open, remember = !phone.matches) {
-  document.body.classList.toggle('nav-closed', !open);
-  $('.menu').setAttribute('aria-expanded', open);
-  $('.menu').setAttribute('aria-label', open ? 'Скрыть меню' : 'Показать меню');
-  if (remember) localStorage.setItem('nav', open ? 'open' : 'closed');
-  // Leaflet sizes its maps on window resize, so tell it the page got wider/narrower after the slide.
-  setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
 }
 
 // shortcut: polls every 15 s like the mobile app; switch both to push/WebSocket together.
@@ -74,15 +60,13 @@ function pollNotifications() {
 let cleanup = null;
 async function route() {
   const [path, query = ''] = location.hash.slice(2).split('?');
-  const [name = 'ads', id] = path.split('/');
+  const [page_, id] = path.split('/');
+  const name = page_ || 'ads'; // a bare address (first visit) opens the feed
   cleanup?.();
   cleanup = null;
-  if (!session.user) {
-    // The policy is readable before sign-in: the consent screen and registration link to it.
-    if (name === 'privacy') {
-      document.body.innerHTML = '<div class="auth"><div class="card auth-card wide-card"></div></div>';
-      return render($('.auth-card'), html`${privacyHtml()}<a class="btn" href="#/login">Назад</a>`);
-    }
+  if (!session.user && !PUBLIC.has(name)) {
+    // «Войти» or a page that needs an account: consent (first time only), then sign-in / registration.
+    if (name !== 'login') sessionStorage.setItem(AFTER_LOGIN, location.hash);
     if (!localStorage.getItem(CONSENT_KEY)) return welcome(route);
     document.body.innerHTML = '';
     return renderLogin();
@@ -90,7 +74,6 @@ async function route() {
   shell();
   for (const a of $$('[data-nav]')) a.classList.toggle('on', a.dataset.nav === name);
   $('.fab').hidden = name === 'new' || name === 'chats';
-  if (phone.matches && !document.body.classList.contains('nav-closed')) setNav(false); // a picked page closes the drawer
   $('#main').classList.toggle('bleed', name === 'map' || name === 'chats'); // edge-to-edge pages, no padding or page scroll
   const page = pages[name] ?? pages.ads;
   const main = $('#main');
@@ -103,12 +86,19 @@ async function route() {
   }
 }
 
+/** For a guest's action that needs an account: sign in, then come back to this page. */
+export function askLogin() {
+  sessionStorage.setItem(AFTER_LOGIN, location.hash);
+  location.hash = '#/login';
+}
+
 export function signIn({ token, user }) {
   setToken(token);
   session.user = user;
   // Mobile asks for notification permission right after sign-in; the browser shows its own prompt.
   if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
-  location.hash = '#/ads';
+  location.hash = sessionStorage.getItem(AFTER_LOGIN) || '#/ads'; // back to where the guest was heading
+  sessionStorage.removeItem(AFTER_LOGIN);
   route();
 }
 
@@ -118,7 +108,7 @@ export async function signOut() {
   session.user = null;
   clearInterval(pollTimer);
   document.body.innerHTML = '';
-  location.hash = '#/login';
+  location.hash = '#/ads'; // signed out = a guest again
 }
 
 // --- login / registration (same flow as mobile/src/app/login.tsx) ---
@@ -167,6 +157,7 @@ function renderLogin(mode = 'login', state = {}) {
     </form>`,
   };
   document.body.innerHTML = String(html`<div class="auth"><div class="card auth-card">
+    <a class="muted small" href="#/ads">← Вернуться к объявлениям</a>
     <img class="auth-logo" src="/logo.png" alt="Логотип Лапки"><h1>Лапка</h1><p class="muted">Поиск потерянных животных</p>
     ${mode === 'verify' ? '' : tabs}${forms[mode]}
   </div></div>`);

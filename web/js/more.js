@@ -207,6 +207,7 @@ export const CONSENT_KEY = 'consent_v1';
 
 export function welcome(onAccept) {
   document.body.innerHTML = String(html`<div class="auth"><div class="card auth-card wide-card">
+    <a class="muted small" href="#/ads">← Вернуться к объявлениям</a>
     <img class="auth-logo" src="/logo.png" alt="Логотип Лапки"><h1>Добро пожаловать в Лапку</h1>
     <div class="rules"><b>Берегите свои личные данные</b><ul>${RULES.map((r) => html`<li>${r}</li>`)}</ul></div>
     <label class="check"><input type="checkbox" name="privacy"> <span>Я ознакомлен(а) с <a href="#/privacy" target="_blank">Политикой конфиденциальности</a> и согласен(на) на обработку моих персональных данных.</span></label>
