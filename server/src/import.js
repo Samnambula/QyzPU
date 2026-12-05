@@ -5,10 +5,11 @@ import { districtOf, sourceOf, SOURCES } from './catalog.js';
 
 const D = 864e5;
 // The earliest of these words decides: "Нашли собаку, ищем хозяина" is found, not lost.
+// "Ищем дом/хозяев/семью" is about giving a pet away, so it isn't a lost-pet "ищем".
 const CATEGORY_WORDS = [
-  ['lost', /пропал|потерял|убежал|сбежал|ищем(?![а-я])/],
+  ['lost', /пропал|потерял|убежал|сбежал|ищем(?![а-я])(?!\s+(?:дом|хозя|семь|нов))/],
   ['found', /нашли|нашел|нашла|найден|подобрал|прибил/],
-  ['rehome', /отдам|в добрые руки|ищет дом|ищут дом|пристраива/],
+  ['rehome', /отдам|в добрые руки|ищ(?:ет|ут|ем) (?:дом|семью|новых хозяев|хозяев для)|пристраива/],
   ['adopt_wish', /возьму|хочу взять|приючу|хочу приютить/],
 ];
 const PHONE = /(?<![\d+])(?:\+\s*7|8)[\s()-]*(?:\d[\s()-]*){9}\d(?!\d)/;
@@ -34,16 +35,28 @@ function phone(text) {
 function lostAt(t, now) {
   if (/позавчера/.test(t)) return now - 2 * D;
   if (/вчера/.test(t)) return now - D;
-  if (/сегодня/.test(t)) return now;
+  if (/сегодня|\d*\s*час[а-я]*\s+назад/.test(t)) return now;
   const n = t.match(/(\d{1,2})\s*(?:дн[а-я]*|день)\s+назад/);
   if (n) return now - Number(n[1]) * D;
+  if (/неделю назад|на прошлой неделе/.test(t)) return now - 7 * D;
   const d = t.match(/(?<![\d.])(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?(?![\d.]*\d)/);
   if (!d) return null;
   const [day, month] = [Number(d[1]), Number(d[2])];
   const year = d[3] ? Number(d[3].length === 2 ? `20${d[3]}` : d[3]) : new Date(now).getFullYear();
   const date = new Date(year, month - 1, day, 12);
   if (date.getMonth() !== month - 1 || date.getDate() !== day) return null; // 31.02 and the like
-  return date.getTime() > now ? null : date.getTime();
+  if (date.getTime() <= now) return date.getTime();
+  // "28.12" read on 5 January means last December; an explicit future year is a typo we can't fix.
+  return d[3] ? null : date.setFullYear(year - 1);
+}
+
+/** Up to the first sentence end (not after "ул.", "мкр.", "пр.", "д.") or 70 characters at a word boundary. */
+function shortTitle(line) {
+  const end = [...line.matchAll(/[.!?]+(?=\s|$)/g)].find((m) => !/(?:^|\s)(?:ул|мкр|пр|д)$/i.test(line.slice(0, m.index)));
+  let t = end ? line.slice(0, end.index) : line;
+  if (t.length > 70) t = t.slice(0, 71).replace(/\s+\S*$/, '').slice(0, 70);
+  t = t.replace(/[\s!.,:;-]+$/, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 /** Text of a post from OLX/Telegram/Instagram/WhatsApp → draft ad (nothing is saved). */
@@ -55,7 +68,7 @@ export function parseExternal(text, { source, source_url } = {}, now = Date.now(
   const address = text.match(ADDRESS)?.[0];
   return {
     category: category(t),
-    title: title.replace(/[\s!.,:;-]+$/, '').slice(0, 120),
+    title: shortTitle(title),
     description: text.trim().slice(0, 3000),
     phone: phone(text),
     lost_at: lostAt(t, now),

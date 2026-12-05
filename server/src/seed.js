@@ -26,13 +26,13 @@ const EXTERNAL = JSON.parse(readFileSync(new URL('../demo-external.json', import
 // Owner of the imported demo posts. Blocked with no password: nobody can sign in as it.
 const DEMO_IMPORTER = { name: 'Импорт (демо)', phone: '+77000000090' };
 
-const DEMO = [
+export const DEMO = [
   {
     name: 'Аня (демо)', phone: '+77000000001', email: 'anya@demo.lapka.kz', city: 'Алматы',
     ads: [
       { category: 'lost', title: 'Пропал пёс Рекс', description: 'Рыжий средний пёс, короткая шерсть, тёмный ошейник с жетоном. Откликается на Рекс, дружелюбный.', reward: 30000, ago: 1 * D, lat: 43.2220, lng: 76.9050, address: 'ул. Розыбакиева, Бостандыкский район',
         photo: 'rex.jpg', credit: 'Markgraf1508, CC BY-SA 4.0, Wikimedia Commons' },
-      { category: 'lost', title: 'Пропала кошка Муся', description: 'Трёхцветная небольшая кошка, белая грудка и лапки, стерилизована, очень пугливая.', reward: 15000, ago: 3 * D, lat: 43.2385, lng: 76.9455, address: 'мкр. Самал-2, Медеуский район',
+      { category: 'lost', title: 'Пропала кошка Муся', description: 'Трёхцветная небольшая кошка, белая грудка и лапки, стерилизована, очень пугливая.', reward: 15000, ago: 3 * D, lat: 43.2313, lng: 76.9547, address: 'мкр. Самал-2, Медеуский район',
         photo: 'musya.jpg', credit: 'Terragio67, CC BY-SA 4.0, Wikimedia Commons' },
       { category: 'adopt_wish', title: 'Хочу приютить котёнка', description: 'Ищу небольшого рыжего пушистого котёнка в квартиру, есть опыт с кошками.' },
       { category: 'rehome', title: 'Отдам кролика в добрые руки', description: 'Белый небольшой кролик, 1 год, с клеткой и кормом. Переезжаем, не можем взять с собой.', lat: 43.2500, lng: 76.9200, address: 'Алмалинский район',
@@ -46,7 +46,7 @@ const DEMO = [
     ads: [
       { category: 'found', title: 'Нашли рыжего пса у ТРЦ', description: 'Средний рыжий пёс в тёмном ошейнике бегал у парковки, сейчас у нас дома.', ago: 6 * H, lat: 43.2252, lng: 76.9081, address: 'ТРЦ на Розыбакиева',
         photo: 'found-dog.jpg', credit: 'Steffen Heinz Caronna, CC BY-SA 3.0, Wikimedia Commons' },
-      { category: 'found', title: 'Найдена трёхцветная кошка', description: 'Небольшая трёхцветная кошка с белой грудкой, домашняя, пряталась во дворе.', ago: 1 * D, lat: 43.2401, lng: 76.9402, address: 'мкр. Самал-1',
+      { category: 'found', title: 'Найдена трёхцветная кошка', description: 'Небольшая трёхцветная кошка с белой грудкой, домашняя, пряталась во дворе.', ago: 1 * D, lat: 43.2361, lng: 76.9535, address: 'мкр. Самал-1',
         photo: 'found-cat.jpg', credit: 'Artaeum, CC BY-SA 4.0, Wikimedia Commons' },
       { category: 'rehome', title: 'Отдам рыжего котёнка', description: 'Маленький рыжий пушистый котёнок, 2 месяца, приучен к лотку.', lat: 43.2260, lng: 76.8600, address: 'Ауэзовский район',
         photo: 'kitten.jpg', credit: 'Prosthetic Head, CC BY-SA 4.0, Wikimedia Commons' },
