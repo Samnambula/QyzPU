@@ -1,6 +1,7 @@
 // Encryption at rest, keyed hashing, rate limiting and security headers.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 // DATA_KEY: 32 bytes as hex. Without it a key is generated once into server/.data-key so dev data stays readable.
@@ -107,12 +108,61 @@ export function normEmail(v) {
   return e;
 }
 
-// shortcut: no mail provider is wired up — the code goes to the server log (and to the app in dev).
-// Plug SMTP / a mail API in here and set EMAIL_PROVIDER to turn the dev echo off.
-export async function sendEmail(to, subject, text) {
-  console.log(`[EMAIL → ${to}] ${subject}: ${text}`);
+// Gmail over SMTPS with an app password (GMAIL_USER, GMAIL_APP_PASSWORD in server/.env). Without them the
+// letter goes to the server log and the code to the app in dev. node:tls instead of nodemailer: no new dependency.
+export const emailIsReal = () => !!process.env.GMAIL_USER;
+
+/** Opens an authenticated Gmail session, runs `fn(cmd)`, closes it; cmd(line, code) sends a line and checks the reply. */
+async function gmail(fn) {
+  const socket = connect(465, 'smtp.gmail.com', { servername: 'smtp.gmail.com' });
+  socket.setEncoding('utf8');
+  socket.setTimeout(15000, () => socket.destroy(new Error('SMTP timeout')));
+  const replies = socket[Symbol.asyncIterator]();
+  const cmd = async (line, code) => {
+    if (line) socket.write(`${line}\r\n`);
+    let r = '';
+    while (!/(?:^|\n)\d{3} [^\n]*\r\n$/.test(r)) { // multi-line replies end with "NNN text"
+      const { value, done } = await replies.next();
+      if (done) throw new Error(`SMTP closed: ${r.trim()}`);
+      r += value;
+    }
+    if (!r.startsWith(code)) throw new Error(`SMTP ${line?.split(' ')[0] ?? 'greeting'}: ${r.trim()}`);
+  };
+  try {
+    await cmd(null, '220');
+    await cmd('EHLO lapka', '250');
+    const pass = (process.env.GMAIL_APP_PASSWORD ?? '').replace(/\s/g, ''); // Google shows it in groups of four
+    await cmd(`AUTH PLAIN ${Buffer.from(`\0${process.env.GMAIL_USER}\0${pass}`).toString('base64')}`, '235');
+    await fn(cmd);
+    socket.write('QUIT\r\n');
+  } finally {
+    socket.end();
+  }
 }
-export const emailIsReal = () => !!process.env.EMAIL_PROVIDER;
+
+/** Logs in to Gmail without sending anything: called on start so a wrong password shows up before a user registers. */
+export const checkEmail = () => gmail(async () => {});
+
+const b64 = (s) => Buffer.from(s).toString('base64');
+export async function sendEmail(to, subject, text) {
+  if (!emailIsReal()) return console.log(`[EMAIL → ${to}] ${subject}: ${text}`);
+  const from = process.env.GMAIL_USER;
+  // Base64 headers and body: Cyrillic travels as ASCII and no body line can start with "." (no dot-stuffing).
+  const message = [`From: =?UTF-8?B?${b64('Лапка')}?= <${from}>`, `To: <${to}>`, `Subject: =?UTF-8?B?${b64(subject)}?=`,
+    `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64', '', ...b64(text).match(/.{1,76}/g)].join('\r\n');
+  try {
+    await gmail(async (cmd) => {
+      await cmd(`MAIL FROM:<${from}>`, '250');
+      await cmd(`RCPT TO:<${to}>`, '25'); // 250 or 251
+      await cmd('DATA', '354');
+      await cmd(`${message}\r\n.`, '250');
+    });
+  } catch (e) {
+    console.error(`[EMAIL → ${to}] not sent: ${e.message}`);
+    throw Object.assign(new Error('Не удалось отправить письмо. Попробуйте ещё раз через минуту'), { status: 502 });
+  }
+}
 
 // shortcut: no SMS provider is wired up — the code goes to the server log (and to the app in dev).
 // Plug a gateway (e.g. Mobizon / SMSC.kz / Twilio) in here and set SMS_PROVIDER to turn the dev echo off.

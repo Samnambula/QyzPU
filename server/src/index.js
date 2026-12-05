@@ -4,7 +4,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { db, adFromRow, publicAd, publicUser } from './db.js';
 import {
-  checkPassword, decrypt, emailIsReal, encrypt, hashPassword, hmac, normEmail, passwordProblem, rateLimit, sameHash,
+  checkEmail, checkPassword, decrypt, emailIsReal, encrypt, hashPassword, hmac, normEmail, passwordProblem, rateLimit, sameHash,
   securityHeaders, sendEmail, sendSms, smsIsReal,
 } from './security.js';
 import { seedDemo } from './seed.js';
@@ -279,6 +279,16 @@ app.post('/api/support', (req, res) => {
   const { lastInsertRowid } = db.prepare('INSERT INTO support_tickets (user_id, ad_id, topic, text, created_at) VALUES (?,?,?,?,?)')
     .run(req.user.id, adId, topic, encrypt(text), now());
   console.log(`[support] new ticket #${lastInsertRowid} (${topic})`);
+  // A copy to the support mailbox (GMAIL_USER); the ticket is already saved, so a mail failure is only logged.
+  const u = req.user;
+  sendEmail(process.env.GMAIL_USER, `Лапка: обращение #${lastInsertRowid} (${topic})`,
+    `${u.name}, ${u.phone}${u.email ? `, ${u.email}` : ''}${adId ? `
+Объявление #${adId}` : ''}
+
+${text}
+
+Ответить — в админке Лапки, раздел «Поддержка».`)
+    .catch(() => {});
   res.status(201).json(ticketOut(db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(lastInsertRowid)));
 });
 
@@ -358,4 +368,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.env.DEMO !== 'off') seedDemo(runMatching).catch((e) => console.error('Demo seed failed:', e));
   app.listen(port, '0.0.0.0', () => console.log(`API on http://0.0.0.0:${port}`));
   warmup();
+  if (emailIsReal()) checkEmail().then(() => console.log('Gmail ready'), (e) => console.error(`Gmail login failed: ${e.message}`));
 }

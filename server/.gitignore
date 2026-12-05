@@ -3,3 +3,4 @@ data.db*
 uploads/
 .data-key
 .models/
+.env
