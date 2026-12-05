@@ -16,28 +16,35 @@ function shell() {
       <button class="menu" aria-controls="side" title="Меню">${icon('menu')}</button>
       <a class="logo" href="#/ads"><img src="/logo.png" alt="">Лапка</a>
       <span class="grow"></span>
-      <a class="btn ghost help" href="#/support" data-nav="support">${icon('help')}Поддержка</a>
+      <a class="btn ghost help" href="#/support" data-nav="support" aria-label="Поддержка">${icon('help')}<span class="wide-only">Поддержка</span></a>
       <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
       <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
     </header>
     <div class="layout">
       <aside class="side" id="side"><nav>${[...NAV, ...(session.user.role === 'admin' ? [['admin', 'Админ-панель']] : [])]
         .map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav></aside>
+      <div class="scrim"></div>
       <main id="main"></main>
     </div>
-    <a class="fab" href="#/new">${icon('plus')}Создать объявление</a>`);
+    <a class="fab" href="#/new" aria-label="Создать объявление">${icon('plus')}<span class="wide-only">Создать объявление</span></a>`);
   $('.avatar').textContent = initial(session.user.name);
-  setNav(localStorage.getItem('nav') !== 'closed');
+  const restore = () => setNav(!phone.matches && localStorage.getItem('nav') !== 'closed', false);
+  restore();
+  phone.onchange = restore;
   $('.menu').onclick = () => setNav(document.body.classList.contains('nav-closed'));
+  $('.scrim').onclick = () => setNav(false);
   pollNotifications();
 }
 
-/** Opens or closes the left panel; the choice is remembered between visits. */
-function setNav(open) {
+// On a phone the panel is a drawer over the page: closed at start, not remembered.
+const phone = matchMedia('(max-width: 760px)');
+
+/** Opens or closes the left panel; on a computer the choice is remembered between visits. */
+function setNav(open, remember = !phone.matches) {
   document.body.classList.toggle('nav-closed', !open);
   $('.menu').setAttribute('aria-expanded', open);
   $('.menu').setAttribute('aria-label', open ? 'Скрыть меню' : 'Показать меню');
-  localStorage.setItem('nav', open ? 'open' : 'closed');
+  if (remember) localStorage.setItem('nav', open ? 'open' : 'closed');
   // Leaflet sizes its maps on window resize, so tell it the page got wider/narrower after the slide.
   setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
 }
@@ -83,6 +90,7 @@ async function route() {
   shell();
   for (const a of $$('[data-nav]')) a.classList.toggle('on', a.dataset.nav === name);
   $('.fab').hidden = name === 'new' || name === 'chats';
+  if (phone.matches && !document.body.classList.contains('nav-closed')) setNav(false); // a picked page closes the drawer
   $('#main').classList.toggle('bleed', name === 'map' || name === 'chats'); // edge-to-edge pages, no padding or page scroll
   const page = pages[name] ?? pages.ads;
   const main = $('#main');

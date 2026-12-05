@@ -335,12 +335,15 @@ async function mine(root, _id, query) {
 // --- chats -------------------------------------------------------------------
 async function chats(root, id) {
   const list = await api('/chats');
-  render(root, html`<div class="chats">
+  const open = id && list.find((c) => String(c.id) === id);
+  // On a phone only one pane shows: the list, or the open chat (has-chat) with a way back.
+  render(root, html`<div class="chats${id ? ' has-chat' : ''}">
     <aside class="chat-list card">${list.length ? list.map((c) => html`<a href="#/chats/${c.id}" class="${String(c.id) === id ? 'on' : ''}">
       ${c.ad_photo ? html`<img src="${photoUrl(c.ad_photo)}" alt="">` : html`<span class="noimg small"></span>`}
       <span class="grow"><b>${c.other_name}</b><span class="muted small block">${c.ad_title}</span><span class="small block clip">${c.last_text ?? ''}</span></span>
     </a>`) : html`<p class="muted">Переписок пока нет</p>`}</aside>
     <section class="chat card">${id ? html`
+      <a class="chat-back phone-only" href="#/chats">← Все чаты${open ? html` · <b>${open.other_name}</b>` : ''}</a>
       <div class="warn">Не сообщайте коды из SMS, данные карт и пароли. Не переводите предоплату незнакомцам.</div>
       <div class="messages"><p class="muted center">Напишите первое сообщение</p></div>
       <form class="composer">
