@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { Ad, Reason } from '@/lib/api';
+import { Ad, Reason, Signal } from '@/lib/api';
 import { C, s } from '@/lib/ui';
 import { AdCard } from './AdCard';
 
 /** A suggested ad with the reasons it matched; optional accept / reject actions. */
-export function MatchCard({ ad, score, reasons, onReject, onAccept, acceptLabel = 'Это мой!', rejectLabel = 'Не мой' }: {
-  ad: Ad; score: number; reasons: Reason[];
+export function MatchCard({ ad, score, reasons, signals, onReject, onAccept, acceptLabel = 'Это мой!', rejectLabel = 'Не мой' }: {
+  ad: Ad; score: number; reasons: Reason[]; signals?: Signal[];
   onReject?: () => void; onAccept?: () => void; acceptLabel?: string; rejectLabel?: string;
 }) {
   const pct = Math.round(score * 100);
@@ -16,7 +16,14 @@ export function MatchCard({ ad, score, reasons, onReject, onAccept, acceptLabel 
       <AdCard ad={ad} right={<Text style={{ marginLeft: 'auto', fontWeight: '800', color: pct >= 70 ? C.ok : C.primary }}>{pct}%</Text>} />
       <View style={{ paddingHorizontal: 6, gap: 3 }}>
         <Text style={[s.muted, { fontWeight: '600' }]}>Почему похоже:</Text>
-        {reasons.map((r, i) => (
+        {signals?.length ? [...signals].sort((x, y) => y.weight - x.weight).map((sg) => (
+          <View key={sg.key} style={[s.row, { alignItems: 'center' }]}>
+            <View style={{ width: 44, height: 6, borderRadius: 3, backgroundColor: C.line, overflow: 'hidden' }}>
+              <View style={{ width: `${Math.round(sg.value * 100)}%`, height: '100%', backgroundColor: sg.ok ? C.ok : C.bad }} />
+            </View>
+            <Text style={[s.muted, { flex: 1, color: sg.ok ? C.text : C.bad }]}>{sg.text}</Text>
+          </View>
+        )) : reasons.map((r, i) => (
           <View key={i} style={s.row}>
             <Ionicons name={r.ok ? 'checkmark-circle' : 'close-circle'} size={16} color={r.ok ? C.ok : C.bad} />
             <Text style={s.muted}>{r.text}</Text>

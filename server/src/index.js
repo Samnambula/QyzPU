@@ -27,6 +27,9 @@ app.use(express.json({ limit: '100kb' }));
 app.use('/uploads', express.static(UPLOADS, {
   setHeaders: (res, path) => { if (!/\.(jpe?g|png|webp|gif)$/i.test(path)) res.setHeader('Content-Disposition', 'attachment'); },
 }));
+// Desktop web app (web/): static files, same origin as the API.
+// no-cache = revalidate by ETag: ES modules are imported without version tags, so a stale one would mix with fresh ones.
+app.use(express.static(fileURLToPath(new URL('../../web', import.meta.url)), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 
 // --- auth: SMS code → session ----------------------------------------------
 const OTP_TTL = 5 * 60e3, OTP_RESEND = 60e3, OTP_ATTEMPTS = 5, SESSION_TTL = 30 * 864e5;
