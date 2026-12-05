@@ -7,7 +7,7 @@
 ```powershell
 cd server; npm install; npm start
 ```
-API слушает `http://0.0.0.0:3000`. При первом запуске скачивается модель CLIP (~150 МБ, нужен интернет), дальше работает офлайн.
+API слушает `http://0.0.0.0:3000`. При первом запуске скачивается модель CLIP (~580 МБ, в `server/.models`, нужен интернет), дальше работает офлайн.
 
 ```powershell
 cd mobile; npm install; npx expo start

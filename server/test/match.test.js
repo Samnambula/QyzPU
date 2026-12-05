@@ -88,7 +88,7 @@ test('API: create lost + found, owner gets match, can reject, can chat', async (
     assert.match(notes[0].text, /Возможно, нашли вашего питомца/);
     const detail = (await call(`/ads/${lost.id}`, null, owner.token)).body;
     assert.equal(detail.matches.length, 1);
-    assert.equal((await call(`/matches/${detail.matches[0].id}`, { status: 'rejected' }, finder.token)).status, 404); // not the owner
+    assert.equal((await call(`/matches/${detail.matches[0].id}`, { status: 'rejected' }, finder.token)).status, 200); // either side of the pair decides (CONTRACT.md §4.3)
     assert.equal((await call(`/matches/${detail.matches[0].id}`, { status: 'rejected' }, owner.token)).status, 200);
     assert.equal((await call(`/ads/${lost.id}`, null, owner.token)).body.matches.length, 0);
     assert.equal((await call('/ads?q=рыжий пёс', null, owner.token)).body.length, 2);
