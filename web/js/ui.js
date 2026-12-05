@@ -1,6 +1,29 @@
 import {
-  api, ATTR, attrsText, ago, BREEDS_BY_SPECIES, CATEGORY, DECISION_LABELS, DISTRICT, isExternal, money, photoUrl, safeUrl, SOURCE,
+  api, ATTR, attrsText, ago, BREEDS_BY_SPECIES, CATEGORY, CITIES, CITY_REGIONS, DECISION_LABELS, DISTRICT, isExternal, money, photoUrl, safeUrl, SOURCE,
 } from './api.js';
+
+/**
+ * <select> of the 90 cities grouped by region. `byName` stores the city's name (the profile keeps names), otherwise its key;
+ * `empty` adds a first option with no value («Все города» in filters, «Не указан» in forms).
+ */
+export const citySelect = (name, value, { empty, byName = false } = {}) => html`<select name="${name}" aria-label="Город">
+  ${empty ? html`<option value="">${empty}</option>` : ''}
+  ${CITY_REGIONS.map(([region, cities]) => html`<optgroup label="${region}">${Object.entries(cities).map(([k, n]) => {
+    const v = byName ? n : k;
+    return html`<option value="${v}" ${v === value ? 'selected' : ''}>${n}</option>`;
+  })}</optgroup>`)}
+</select>`;
+
+// shortcut: city centres come from OpenStreetMap's Nominatim (only the city name is sent, at most once per city per page
+// load); fine for a few users, move to stored coordinates of the 90 cities if the site gets busy.
+const centres = {};
+/** Centre of a city for the map, or null if the geocoder can't be reached. */
+export function cityCentre(key) {
+  if (!CITIES[key]) return Promise.resolve(null);
+  centres[key] ??= fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kz&city=${encodeURIComponent(CITIES[key])}`)
+    .then((r) => r.json()).then(([p]) => (p ? { lat: Number(p.lat), lng: Number(p.lon) } : null)).catch(() => null);
+  return centres[key];
+}
 
 // Every interpolated value is escaped unless it is itself html``: user text never becomes markup.
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -48,7 +71,7 @@ export const sourceBadge = (source) => {
 
 export function adCard(ad, right = '') {
   const attrs = attrsText(ad.attrs);
-  const place = (ad.district && DISTRICT[ad.district]?.short) || ad.address;
+  const place = [CITIES[ad.city], (ad.district && DISTRICT[ad.district]?.short) || ad.address].filter(Boolean).join(', ');
   return html`<a class="card ad-card${ad.status === 'closed' ? ' closed' : ''}" href="#/ad/${ad.id}">
     ${ad.photo ? html`<img src="${photoUrl(ad.photo)}" alt="" loading="lazy">` : html`<div class="noimg">Нет фото</div>`}
     <div class="ad-body">

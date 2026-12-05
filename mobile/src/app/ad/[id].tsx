@@ -9,7 +9,7 @@ import { MapView } from '@/components/MapView';
 import { AdMatches } from '@/components/AdMatches';
 import { openChat } from '@/components/MatchCard';
 import { Ad, api, Match, photoUrl } from '@/lib/api';
-import { DISTRICT, isExternal, SOURCE } from '@/lib/catalog';
+import { CITIES, DISTRICT, isExternal, SOURCE } from '@/lib/catalog';
 import { shareFlyer } from '@/lib/flyer';
 import { attrsText, C, CATEGORY, money, s } from '@/lib/ui';
 
@@ -45,6 +45,9 @@ export default function AdScreen() {
         </View>
         <Text style={s.h1}>{ad.title}</Text>
         <View style={[s.row, { flexWrap: 'wrap', columnGap: 14 }]}>
+          {!!ad.city && (
+            <View style={s.row}><Ionicons name="business-outline" size={16} color={C.primary} /><Text style={[s.text, { fontWeight: '600' }]}>{CITIES[ad.city] ?? ad.city}</Text></View>
+          )}
           {!!ad.district && (
             <View style={s.row}><Ionicons name="location" size={16} color={C.primary} /><Text style={[s.text, { fontWeight: '600' }]}>{DISTRICT[ad.district]?.name ?? ad.district}</Text></View>
           )}

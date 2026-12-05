@@ -3,6 +3,7 @@ import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CityPicker } from '@/components/CityPicker';
 import { Logo } from '@/components/Logo';
 import { API_URL, User } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -88,7 +89,7 @@ export default function Login() {
   const [phone, setPhone] = useState('+7');
   const [email, setEmail] = useState('');
   const [again, setAgain] = useState('');
-  const [city, setCity] = useState('Алматы');
+  const [city, setCity] = useState<string | null>('Алматы');
   // verify / sms
   const [codes, setCodes] = useState<Codes>({});
   const [phoneCode, setPhoneCode] = useState('');
@@ -194,7 +195,8 @@ export default function Login() {
                 ))}
                 <Text style={s.muted}>Не используйте в пароле номер телефона, почту и простые комбинации.</Text>
               </View>
-              <Field label="Город" value={city} onChangeText={setCity} />
+              <Text style={s.label}>Город</Text>
+              <CityPicker byName value={city} empty="Не указан" onChange={setCity} />
               <Submit busy={busy} label="Зарегистрироваться" onPress={doRegister} disabled={!canRegister} />
               <View style={{ marginTop: 18 }}><TextLink onPress={() => setMode('login')}>Уже есть аккаунт? Войти</TextLink></View>
             </>

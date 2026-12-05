@@ -1,5 +1,5 @@
 import { api, getToken, noteLink, setToken } from './api.js';
-import { $, $$, attempt, html, icon, toast } from './ui.js';
+import { $, $$, attempt, citySelect, html, icon, toast } from './ui.js';
 import { pages } from './pages.js';
 import { CONSENT_KEY, welcome } from './more.js';
 
@@ -134,7 +134,7 @@ function renderLogin(mode = 'login', state = {}) {
       <label class="label">Имя</label><input name="name" required maxlength="60">
       <label class="label">Телефон</label><input name="phone" type="tel" required placeholder="+7 700 000 00 00">
       <label class="label">Почта</label><input name="email" type="email" required>
-      <label class="label">Город</label><input name="city" maxlength="60" placeholder="Алматы">
+      <label class="label">Город</label>${citySelect('city', '', { empty: 'Не указан', byName: true })}
       <label class="label">Пароль — не короче 8 символов, буквы и цифры</label><input name="password" type="password" autocomplete="new-password" required minlength="8">
       <label class="label">Повторите пароль</label><input name="again" type="password" autocomplete="new-password" required>
       <label class="check"><input type="checkbox" name="consent" required> <span>Согласен с <a href="#/privacy" target="_blank">политикой конфиденциальности</a> и обработкой персональных данных</span></label>

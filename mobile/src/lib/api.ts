@@ -43,6 +43,7 @@ export type Ad = {
   reward: number | null; lost_at: number | null; lat: number | null; lng: number | null; address: string | null;
   photo: string | null; attrs: Attrs; status: 'active' | 'closed'; created_at: number;
   district?: string | null; source?: string; source_url?: string | null;
+  city?: string | null; // key of CITIES in lib/catalog.ts; null = unknown
 };
 export type Reason = { ok: boolean; text: string };
 export type Signal = {

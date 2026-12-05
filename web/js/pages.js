@@ -1,9 +1,9 @@
 import {
-  ago, api, ATTR, attrsText, CATEGORY, dateTime, DISTRICT, districtShort, isExternal, money, noteLink, photoUrl, PLATFORMS, safeUrl, SOURCE,
+  ago, api, ATTR, attrsText, CATEGORY, CITIES, cityKey, dateTime, DISTRICT, districtShort, isExternal, money, noteLink, photoUrl, PLATFORMS, safeUrl, SOURCE,
 } from './api.js';
 import { askLogin, initial, session, signOut } from './app.js';
 import {
-  $, $$, adCard, adMarkers, ALMATY, attempt, badge, bindChips, bindDecisions, chips, chipValue, here, html, icon, makeMap,
+  $, $$, adCard, adMarkers, ALMATY, attempt, badge, bindChips, bindDecisions, chips, chipValue, cityCentre, citySelect, here, html, icon, makeMap,
   matchCard, mountAttrs, readAttrs, recognitionSummary, render, sourceBadge, toast,
 } from './ui.js';
 import { importPage } from './import.js';
@@ -16,7 +16,7 @@ const CATS = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.l
 // --- feed --------------------------------------------------------------------
 // Kept between visits so «назад» from an ad returns to the same search.
 const DEFAULT_FEED = {
-  category: 'all', district: undefined, source: 'all', species: undefined, size: undefined, colors: [], fur: undefined,
+  category: 'all', city: undefined, district: undefined, source: 'all', species: undefined, size: undefined, colors: [], fur: undefined,
   reward: false, period: 'all', sort: 'new', radius: 0,
 };
 const feed = { q: '', ...DEFAULT_FEED, colors: [] };
@@ -36,8 +36,9 @@ async function ads(root) {
     <div class="feed-body">
     <aside class="filters card" id="feed-filters" aria-label="Фильтры" ${filtersOpen ? '' : 'hidden'}>
       <div class="filter-grid">
+        <div><label class="label">Город</label>${citySelect('city', feed.city, { empty: 'Все города' })}</div>
         <div><label class="label">Категория</label>${chips('category', { all: 'Все', ...CATS }, feed.category)}</div>
-        <div><label class="label">Район</label>${chips('district', districtShort, feed.district)}</div>
+        <div data-districts ${feed.city === 'almaty' ? '' : 'hidden'}><label class="label">Район Алматы</label>${chips('district', districtShort, feed.district)}</div>
         <div><label class="label">Площадка</label>${chips('source', SOURCES, feed.source)}</div>
         <div><label class="label">Вид</label>${chips('species', ATTR.species, feed.species)}</div>
         <div><label class="label">Размер</label>${chips('size', ATTR.size, feed.size)}</div>
@@ -68,7 +69,10 @@ async function ads(root) {
   const read = () => {
     feed.q = $('[name=q]', root).value.trim();
     feed.category = chipValue(box, 'category') ?? 'all';
-    feed.district = chipValue(box, 'district');
+    feed.city = $('[name=city]', box).value || undefined;
+    // Districts are Almaty's: shown only for it, and a district picked before switching city no longer applies.
+    $('[data-districts]', box).hidden = feed.city !== 'almaty';
+    feed.district = feed.city === 'almaty' ? chipValue(box, 'district') : undefined;
     feed.source = chipValue(box, 'source') ?? 'all';
     const { species, size, colors, fur } = readAttrs(box);
     Object.assign(feed, { species, size, colors, fur });
@@ -85,6 +89,7 @@ async function ads(root) {
     read();
     const p = {};
     if (feed.category !== 'all') p.category = feed.category;
+    if (feed.city) p.city = feed.city;
     if (feed.district) p.district = feed.district;
     if (feed.source !== 'all') p.source = feed.source;
     if (feed.q) p.q = feed.q;
@@ -124,17 +129,22 @@ const MAP_SOURCES = { all: 'Все площадки', lapka: 'Лапка', exter
 
 async function mapPage(root) {
   render(root, html`<div class="map-page">
-    <div class="row map-bar">${chips('category', MAP_FILTERS, 'all')}${chips('src', MAP_SOURCES, 'all')}<span class="muted small">Точки — где питомца видели в последний раз. Нажмите, чтобы открыть объявление.</span></div>
+    <div class="row map-bar">${chips('category', MAP_FILTERS, 'all')}${chips('src', MAP_SOURCES, 'all')}<span class="map-city">${citySelect('city', '', { empty: 'Все города' })}</span><span class="muted small">Точки — где питомца видели в последний раз. Нажмите, чтобы открыть объявление.</span></div>
     <div class="map-full"></div>
   </div>`);
   const m = makeMap($('.map-full', root), { onMarker: (id) => { location.hash = `#/ad/${id}`; } });
   const all = await attempt(() => api('/ads')) ?? [];
   const draw = () => {
-    const c = chipValue(root, 'category') ?? 'all', src = chipValue(root, 'src') ?? 'all';
+    const c = chipValue(root, 'category') ?? 'all', src = chipValue(root, 'src') ?? 'all', city = $('[name=city]', root).value;
     m.setMarkers(adMarkers(all.filter((a) => a.category !== 'adopt_wish' && (c === 'all' || a.category === c)
-      && (src === 'all' || (src === 'external') === isExternal(a)))));
+      && (src === 'all' || (src === 'external') === isExternal(a)) && (!city || a.city === city))));
   };
   bindChips(root, draw);
+  $('[name=city]', root).onchange = async (e) => {
+    draw();
+    const c = e.target.value ? await cityCentre(e.target.value) : ALMATY;
+    if (c && m.map.getContainer().isConnected) m.map.setView([c.lat, c.lng], e.target.value ? 12 : 11, { animate: false }); // the user may have left
+  };
   draw();
   // Centre on the user only if they already allowed location; the map page never prompts.
   let alive = true;
@@ -171,6 +181,7 @@ async function adPage(root, id) {
         <div class="row wrap">${badge(ad.category)}${external ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">Объявление закрыто</span>` : ''}</div>
         <h1>${ad.title}</h1>
         <div class="ad-facts">
+          ${ad.city ? html`<b>${CITIES[ad.city] ?? ad.city}</b>` : ''}
           ${ad.district ? html`<b>${DISTRICT[ad.district]?.name ?? ad.district}</b>` : ''}
           <b>${when.trim()}</b>
         </div>
@@ -229,7 +240,7 @@ const localInput = (ts) => new Date(ts - new Date(ts).getTimezoneOffset() * 6e4)
 
 async function newAd(root, _id, query) {
   const id = query.get('id');
-  const st = { category: 'lost', title: '', description: '', attrs: {}, photo: null, phone: session.user.phone, reward: '', lost_at: Date.now(), point: null, address: '' };
+  const st = { category: 'lost', city: cityKey(session.user.city) ?? 'almaty', title: '', description: '', attrs: {}, photo: null, phone: session.user.phone, reward: '', lost_at: Date.now(), point: null, address: '' };
   if (id) {
     const ad = await api(`/ads/${id}`);
     Object.assign(st, ad, { reward: ad.reward ? String(ad.reward) : '', lost_at: ad.lost_at ?? Date.now(), point: ad.lat != null ? { lat: ad.lat, lng: ad.lng } : null, address: ad.address ?? '' });
@@ -244,6 +255,7 @@ async function newAd(root, _id, query) {
       <div class="two">
         <div>
           <div class="cat-pick"><label class="label">Что случилось</label>${chips('category', CATS, st.category)}</div>
+          <label class="label">Город</label>${citySelect('city', st.city)}
           <label class="label">Название</label><input name="title" maxlength="120" value="${st.title}" placeholder="${PLACEHOLDER[st.category]}" required>
           <label class="label">${st.category === 'adopt_wish' ? 'Какого питомца вы ищете' : 'Описание животного'}</label>
           <textarea name="description" maxlength="3000" rows="5" placeholder="Окрас, размер, порода, приметы, ошейник, характер…">${st.description}</textarea>
@@ -274,7 +286,7 @@ async function newAd(root, _id, query) {
     const attrsUi = mountAttrs($('.attrs-box', form), st.attrs, st.hints);
     const sync = () => {
       const f = new FormData(form);
-      for (const k of ['title', 'description', 'phone', 'reward', 'address']) if (f.has(k)) st[k] = f.get(k);
+      for (const k of ['city', 'title', 'description', 'phone', 'reward', 'address']) if (f.has(k)) st[k] = f.get(k);
       if (f.get('lost_at')) st.lost_at = new Date(f.get('lost_at')).getTime();
       st.attrs = attrsUi.get(); // keeps fields not on screen, so an edit never loses age/breed/marks
     };
@@ -287,6 +299,10 @@ async function newAd(root, _id, query) {
 
     if (withPlace) {
       map = makeMap($('.pick-map', form), { center: st.point ?? ALMATY, zoom: st.point ? 15 : 12, pick: st.point, onPick: (p) => { st.point = p; } });
+      // Until a point is picked, the map shows the chosen city (it opens on Almaty).
+      const toCity = async () => { const c = !st.point && st.city !== 'almaty' && await cityCentre(st.city); if (c && map?.map.getContainer().isConnected) map.map.setView([c.lat, c.lng], 12, { animate: false }); };
+      $('[name=city]', form).onchange = () => { st.city = $('[name=city]', form).value; toCity(); };
+      toCity();
       $('[data-locate]', form).onclick = async () => {
         const p = await here();
         if (!p) return toast('Нет доступа к геолокации', true);
@@ -333,7 +349,7 @@ async function newAd(root, _id, query) {
       const saved = await attempt(() => api(id ? `/ads/${id}` : '/ads', {
         method: id ? 'PUT' : 'POST',
         body: {
-          category: st.category, title: st.title, description: st.description, phone: st.phone, attrs: st.attrs,
+          category: st.category, city: st.city, title: st.title, description: st.description, phone: st.phone, attrs: st.attrs,
           photo: st.category === 'adopt_wish' ? null : st.photo,
           reward: st.category === 'lost' && st.reward ? Number(String(st.reward).replace(/\D/g, '')) : null,
           lost_at: withTime ? st.lost_at : null,
@@ -456,7 +472,7 @@ async function profile(root) {
       </div>
       <form data-me>
         <label class="label">Имя</label><input name="name" value="${me.name}" maxlength="60" required>
-        <label class="label">Город</label><input name="city" value="${me.city ?? ''}" maxlength="60">
+        <label class="label">Город</label>${citySelect('city', CITIES[cityKey(me.city)] ?? '', { empty: 'Не указан', byName: true })}
         <button class="btn">Сохранить</button>
       </form>
     </div>

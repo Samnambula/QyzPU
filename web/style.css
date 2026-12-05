@@ -97,6 +97,7 @@ main.bleed { padding: 0; overflow: hidden; display: flex; }
 .map-bar { position: absolute; top: 12px; left: 56px; right: 16px; z-index: 800; pointer-events: none; flex-wrap: wrap; }
 .map-bar > * { pointer-events: auto; }
 .map-bar .chips { background: var(--card); padding: 6px; border-radius: 22px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+.map-bar .map-city select { width: auto; max-width: 220px; padding: 7px 10px; border-radius: 22px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
 .map-bar .muted { background: rgba(255,255,255,.92); padding: 6px 12px; border-radius: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.08); }
 
 .ad-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; margin-top: 12px; align-items: start; }
