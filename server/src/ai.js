@@ -108,7 +108,8 @@ export async function analyzeImage(path) {
     const noun = NOUN[sp];
     const attrs = {
       species: sp,
-      colors: colors.filter(([, p], i) => i === 0 || p > 0.25).slice(0, 2).map(([c]) => c),
+      // "Tricolor/calico" is a cat/dog coat word; on a gray-and-yellow cockatiel CLIP gave it 0.40, so birds never get it.
+      colors: colors.filter(([c]) => !(sp === 'bird' && c === 'tricolor')).filter(([, p], i) => i === 0 || p > 0.25).slice(0, 2).map(([c]) => c),
       fur: fur[0][0],
     };
     const confidence = { species: species[0][1], colors: colors[0][1], fur: fur[0][1] };

@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { Ad, api, Category, Match, Reason, Signal } from '@/lib/api';
 import { s } from '@/lib/ui';
 import { MatchCard } from './MatchCard';
-import { decideMatch, DECISION_LABELS } from './MatchDecision';
+import { bothMine, decideMatch, DECISION_LABELS, otherSideNote, SidedMatch } from './MatchDecision';
 
 type Similar = { ad: Ad; score: number; reasons: Reason[]; signals?: Signal[] };
 
@@ -27,7 +27,7 @@ export function AdMatches({ ad, onChanged }: { ad: Ad & { own: boolean; matches:
   const decide = async (m: Match, status: 'rejected' | 'confirmed') => {
     if (busy) return;
     setBusy(true);
-    await decideMatch(m.id, status);
+    await decideMatch(m.id, status, bothMine(m, ad.user_id));
     setBusy(false);
     onChanged();
   };
@@ -49,7 +49,7 @@ export function AdMatches({ ad, onChanged }: { ad: Ad & { own: boolean; matches:
       <Text style={s.h2}>{title}</Text>
       {ad.matches.length === 0 && <Text style={s.muted}>{empty}</Text>}
       {ad.matches.map((m) => (
-        <MatchCard key={m.id} ad={m.other} score={m.score} reasons={m.reasons} signals={m.signals}
+        <MatchCard key={m.id} ad={m.other} score={m.score} reasons={m.reasons} signals={m.signals} note={otherSideNote(m as SidedMatch, ad.category)}
           rejectLabel={labels.reject} acceptLabel={m.status === 'confirmed' ? 'Вы подтвердили · написать' : labels.accept}
           onReject={() => decide(m, 'rejected')} onAccept={() => decide(m, 'confirmed')} />
       ))}

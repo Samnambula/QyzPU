@@ -25,6 +25,101 @@ test('text: Kazakh words are matched as whole words', () => {
   assert.equal(extractFromText('күшік').age, 'young');
 });
 
+test('round 2: words people use on OLX/Telegram', () => {
+  // the table from docs/team/round2/03-askar.md
+  const rex = extractFromText('рыжеватый кобель среднего роста, тёмный ошейник');
+  assert.equal(rex.species, 'dog');
+  assert.deepEqual(rex.colors, ['ginger']);
+  assert.deepEqual(extractFromText('кошечка-черепашка, белые лапки').colors, ['tricolor']);
+  assert.deepEqual(extractFromText('Кошечка-черепашечка, белые лапки').colors, ['tricolor']); // diminutive, seen on a phone
+  assert.equal(extractFromText('средняя бежевая собака, ладит с кошками').species, 'dog');
+  assert.deepEqual(extractFromText('волнистый попугай голубой').colors, ['gray']);
+  for (const t of ['кобелёк', 'сучка', 'псина']) assert.equal(extractFromText(t).species, 'dog', t);
+  for (const t of ['сероватый', 'беловатая', 'коричневатый', 'калико', 'черепаховый окрас']) assert.ok(extractFromText(t).colors?.length, t);
+  assert.deepEqual(extractFromText('серьги и сердце'), {});
+});
+
+test('round 2: species is the main animal word, not a companion or comparison', () => {
+  assert.equal(extractFromText('собака, ладит с кошками').species, 'dog');
+  assert.equal(extractFromText('кошка, не боится собак').species, 'cat');
+  assert.equal(extractFromText('Пропал кот! Похож на маленькую собачку').species, 'cat');
+  assert.equal(extractFromText('Найдена собака').species, 'dog');
+  assert.equal(extractFromText('кот как хаски').species, 'cat');
+});
+
+test('round 2: size from the breed when the text has none (not for puppies)', () => {
+  assert.equal(extractFromText('Пропал хаски, ошейник').size, 1);
+  assert.equal(extractFromText('Найдена такса').size, 0.5);
+  assert.equal(extractFromText('маленький хаски').size, 0); // the text wins
+  assert.equal(extractFromText('Щенок хаски, ошейник с жетоном').size, undefined); // a puppy is small whatever the breed
+  assert.equal(extractFromText('пудель').size, undefined); // toy…standard: no guess
+});
+
+// Exactly what was typed on a phone in Expo Go; the app sends `${title} ${description}` to /analyze.
+test('round 2: phone checks (title "Коч" + description), full result', () => {
+  const app = (description) => extractFromText(`Коч ${description}`);
+  assert.deepEqual(app('рыжеватый кобель, ладит с кошками'), { species: 'dog', colors: ['ginger'] });
+  assert.deepEqual(app('Кошечка-черепашечка, белые лапки'), { species: 'cat', colors: ['tricolor'], marks: ['white_paws'] });
+  assert.deepEqual(app('Щенок хаски, ошейник с жетоном'), { species: 'dog', age: 'young', breed: 'husky', marks: ['collar', 'tag'] });
+});
+
+test('round 2: Kazakh instrumental case', () => {
+  assert.equal(extractFromText('итпен').species, 'dog');
+  assert.equal(extractFromText('мысықпен').species, 'cat');
+  assert.deepEqual(extractFromText('күшікпен'), { species: 'dog', age: 'young' });
+});
+
+test('round 2: every demo-external post about a dog says dog; the Telegram Rex post is ginger', async () => {
+  const { readFileSync } = await import('node:fs');
+  const posts = JSON.parse(readFileSync(new URL('../demo-external.json', import.meta.url), 'utf8'));
+  const dogWords = /собак|пес|пёс|кобел|хаски/i;
+  for (const p of posts.filter((x) => dogWords.test(x.text))) assert.equal(extractFromText(p.text).species, 'dog', p.text.slice(0, 60));
+  const tg = posts.find((p) => /рыжеват/i.test(p.text));
+  assert.deepEqual(extractFromText(tg.text).colors, ['ginger']);
+});
+
+test('round 2: no "tricolor" from a bird photo', async () => {
+  const { analyzeImage } = await import('../src/ai.js');
+  const { fileURLToPath } = await import('node:url');
+  const r = await analyzeImage(fileURLToPath(new URL('../demo-photos/cockatiel.jpg', import.meta.url)));
+  if (!r) return; // model unavailable offline: nothing to check
+  assert.equal(r.attrs.species, 'bird');
+  assert.ok(!r.attrs.colors.includes('tricolor'), JSON.stringify(r.attrs.colors));
+});
+
+test('Hugging Face CLIP: loads from server/.models, embeddings are sane, a dog photo reads as a dog', async (t) => {
+  const { existsSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { env } = await import('@huggingface/transformers');
+  const { cosine, imageEmbedding, textEmbeddings } = await import('../src/ai.js');
+  const photo = (f) => fileURLToPath(new URL(`../demo-photos/${f}.jpg`, import.meta.url));
+
+  // The cache lives next to the server, not inside node_modules (see ai.js).
+  assert.equal(fileURLToPath(new URL('../.models/', import.meta.url)), env.cacheDir);
+  let dog;
+  try {
+    dog = await imageEmbedding(photo('rex'));
+  } catch (e) {
+    return t.skip(`model not cached and huggingface.co unreachable: ${e.message}`);
+  }
+  assert.ok(existsSync(new URL('../.models/Xenova/clip-vit-base-patch32/onnx/vision_model.onnx', import.meta.url)), 'model files are in server/.models');
+
+  // 512 numbers, unit length: match.js thresholds assume normalized ViT-B/32 embeddings.
+  assert.equal(dog.length, 512);
+  assert.ok(Math.abs(Math.hypot(...dog) - 1) < 1e-4);
+  assert.ok(cosine(dog, await imageEmbedding(photo('rex'))) > 0.999, 'same photo → same embedding');
+
+  // Two different dogs are closer to each other than a dog to a cat.
+  const [otherDog, cat] = await Promise.all([imageEmbedding(photo('found-dog')), imageEmbedding(photo('musya'))]);
+  assert.ok(cosine(dog, otherDog) > cosine(dog, cat));
+
+  // Text ↔ image: the dog photo is closer to "a photo of a dog", the cat photo to "a photo of a cat".
+  const [tDog, tCat] = await textEmbeddings(['a photo of a dog', 'a photo of a cat']);
+  assert.equal(tDog.length, 512);
+  assert.ok(cosine(dog, tDog) > cosine(dog, tCat));
+  assert.ok(cosine(cat, tCat) > cosine(cat, tDog));
+});
+
 test('validAttrs keeps only contract keys and values; mergeAttrs unions marks', () => {
   assert.deepEqual(
     validAttrs({ species: 'cat', breed: 'husky', colors: ['ginger', 'pink', 'ginger'], marks: ['collar', 'x'], age: 'old', size: 3, extra: 1 }),

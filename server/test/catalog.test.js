@@ -9,22 +9,37 @@ const { parseExternal } = await import('../src/import.js');
 const D = 864e5;
 const NOW = new Date(2026, 11, 5, 15).getTime();
 
-test('districtOf: explicit key, name in the address, nearest center inside Almaty only', () => {
+test('districtOf: explicit key, name in the address, OSM boundary of the point', async () => {
   assert.equal(districtOf({ address: 'Бостандыкский район' }), 'bostandyk');
   assert.equal(districtOf({ lat: 43.2220, lng: 76.9050 }), 'bostandyk'); // demo «Пропал пёс Рекс»
-  assert.equal(districtOf({ lat: 43.2385, lng: 76.9455 }), 'medeu'); // demo «Пропала кошка Муся», Самал-2
+  assert.equal(districtOf({ lat: 43.2313, lng: 76.9547 }), 'medeu'); // Самал-2
+  assert.equal(districtOf({ lat: 43.2000, lng: 76.8700 }), 'bostandyk'); // мкр. Орбита, near the Auezov border
+  assert.equal(districtOf({ lat: 43.2385, lng: 76.9455 }), 'bostandyk'); // Республика алаңы: a nearest-center guess said Medeu
+  assert.equal(districtOf({ lat: 43.3000, lng: 77.2400 }), null); // Talgar, outside the city
   assert.equal(districtOf({ lat: 51.13, lng: 71.43 }), null); // Astana
   assert.equal(districtOf({ district: 'turksib', address: 'Медеуский район' }), 'turksib');
   assert.equal(districtOf({ address: 'мкр Жетысу-2' }), null); // a microdistrict of Auezov, not Zhetysu district
   assert.equal(sourceOf('https://m.olx.kz/d/obyavlenie/x'), 'olx');
   assert.equal(sourceOf('https://t.me/demo/1'), 'telegram');
   assert.equal(sourceOf('https://example.com'), 'other');
+
+  // every demo ad with a point and a district in its address agrees with the boundaries
+  const { DEMO } = await import('../src/seed.js');
+  const { readFileSync } = await import('node:fs');
+  const external = JSON.parse(readFileSync(new URL('../demo-external.json', import.meta.url), 'utf8'));
+  const demo = [...DEMO.flatMap((u) => u.ads), ...external.map((e) => ({ ...e, address: e.text }))].filter((a) => a.lat != null);
+  for (const a of demo) {
+    const named = districtOf({ address: a.address });
+    const byPoint = districtOf({ lat: a.lat, lng: a.lng });
+    assert.ok(byPoint, a.title ?? a.source_url);
+    if (named) assert.equal(byPoint, named, a.title ?? a.source_url);
+  }
 });
 
 test('parseExternal: Telegram, OLX and WhatsApp posts', () => {
   const tg = parseExternal('🆘🆘 СРОЧНО!!!\nПропала рыжая кошка 😿 небольшая, пушистая, вчера вечером, мкр Самал-2, Медеуский район\n+7 (700) 000-01-02\nРепост!!! #алматы', {}, NOW);
   assert.deepEqual([tg.category, tg.phone, tg.lost_at, tg.district], ['lost', '+77000000102', NOW - D, 'medeu']);
-  assert.equal(tg.title, 'Пропала рыжая кошка небольшая, пушистая, вчера вечером, мкр Самал-2, Медеуский район');
+  assert.equal(tg.title, 'Пропала рыжая кошка небольшая, пушистая, вчера вечером, мкр Самал-2');
   assert.equal(tg.address, 'мкр Самал-2');
   assert.deepEqual(tg.attrs, { species: 'cat', colors: ['ginger'], size: 0.5, fur: 'long' });
 
@@ -37,7 +52,18 @@ test('parseExternal: Telegram, OLX and WhatsApp posts', () => {
   assert.deepEqual([wa.category, wa.phone, wa.lost_at, wa.district, wa.source], ['found', '+77000000104', NOW - 2 * D, 'turksib', 'whatsapp']);
   assert.deepEqual(wa.attrs, { species: 'dog', colors: ['gray'] });
 
-  assert.equal(parseExternal('кошка 31.12.2026', {}, NOW).lost_at, null); // future date
+  assert.equal(wa.title, 'Нашли пса серого 2 дня назад турксибский район звоните 87000000104');
+  const long = parseExternal('нашли хаски рыже белый крупный в ошейнике бегал по орбите позавчера сейчас у нас тел 87000000104', {}, NOW);
+  assert.equal(long.title, 'Нашли хаски рыже белый крупный в ошейнике бегал по орбите позавчера'); // ≤ 70, word boundary
+  assert.equal(parseExternal('Найдена собака у д. 5 по ул. Абая. Хозяин, звоните', {}, NOW).title, 'Найдена собака у д. 5 по ул. Абая');
+
+  assert.equal(parseExternal('кошка 31.12.2026', {}, NOW).lost_at, null); // explicit future year
+  assert.equal(new Date(parseExternal('пропала 28.12', {}, NOW).lost_at).getFullYear(), 2025); // last December
+  assert.equal(parseExternal('пропала неделю назад', {}, NOW).lost_at, NOW - 7 * D);
+  assert.equal(parseExternal('убежал 3 часа назад', {}, NOW).lost_at, NOW);
+  assert.equal(parseExternal('Ищем дом для котят', {}, NOW).category, 'rehome');
+  assert.equal(parseExternal('Ищем хозяина! Нашли собаку', {}, NOW).category, 'found');
+  assert.equal(parseExternal('Ищем собаку, пропала вчера', {}, NOW).category, 'lost');
   assert.equal(parseExternal('просто текст', {}, NOW).category, null);
 });
 

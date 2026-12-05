@@ -1,4 +1,6 @@
-import { api, ATTR, attrsText, ago, CATEGORY, DECISION_LABELS, money, photoUrl } from './api.js';
+import {
+  api, ATTR, attrsText, ago, BREEDS_BY_SPECIES, CATEGORY, DECISION_LABELS, DISTRICT, isExternal, money, photoUrl, safeUrl, SOURCE,
+} from './api.js';
 
 // Every interpolated value is escaped unless it is itself html``: user text never becomes markup.
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -39,19 +41,34 @@ export async function attempt(fn) {
 
 export const badge = (category) => html`<span class="badge" style="background:${CATEGORY[category].color}">${CATEGORY[category].short}</span>`;
 
+/** «OLX», «Telegram»… on ads moved here from another platform. */
+export const sourceBadge = (source) => {
+  const p = SOURCE[source] ?? SOURCE.other;
+  return html`<span class="src-badge" style="color:${p.color};border-color:${p.color}">${p.short}</span>`;
+};
+
 export function adCard(ad, right = '') {
   const attrs = attrsText(ad.attrs);
-  return html`<a class="card ad-card" href="#/ad/${ad.id}">
+  const place = (ad.district && DISTRICT[ad.district]?.short) || ad.address;
+  return html`<a class="card ad-card${ad.status === 'closed' ? ' closed' : ''}" href="#/ad/${ad.id}">
     ${ad.photo ? html`<img src="${photoUrl(ad.photo)}" alt="" loading="lazy">` : html`<div class="noimg">Нет фото</div>`}
     <div class="ad-body">
-      <div class="row">${badge(ad.category)}${ad.status === 'closed' ? html`<span class="muted">закрыто</span>` : ''}<span class="grow"></span>${right}</div>
+      <div class="row wrap">${badge(ad.category)}${isExternal(ad) ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">закрыто</span>` : ''}<span class="grow"></span>${right}</div>
       <b class="ad-title">${ad.title}</b>
       ${attrs ? html`<span class="muted">${attrs}</span>` : ''}
       ${ad.reward ? html`<span class="reward">Награда ${money(ad.reward)}</span>` : ''}
-      <span class="muted small">${[ad.address, ago(ad.lost_at ?? ad.created_at)].filter(Boolean).join(' · ')}</span>
+      <span class="muted small">${[place, ago(ad.lost_at ?? ad.created_at)].filter(Boolean).join(' · ')}</span>
     </div>
   </a>`;
 }
+
+/** What the other side's «yes» means to the viewer, by the viewer's own ad (as mobile MatchDecision). */
+const OTHER_CONFIRMED = {
+  lost: 'Нашедший считает, что это ваш питомец',
+  found: 'Хозяин считает, что это его питомец',
+  adopt_wish: 'Хозяин питомца готов отдать его вам',
+  rehome: 'Этот человек хочет приютить вашего питомца',
+};
 
 /** A suggested ad with the reasons it matched; buttons get data-decide="confirmed|rejected" data-id. */
 export function matchCard({ ad, score, reasons, signals, match, ownCategory }) {
@@ -61,12 +78,15 @@ export function matchCard({ ad, score, reasons, signals, match, ownCategory }) {
     ? [...signals].sort((x, y) => y.weight - x.weight).map((s) => html`<li class="${s.ok ? '' : 'bad'}">
         <span class="meter"><i style="width:${Math.round(s.value * 100)}%"></i></span>${s.text}</li>`)
     : reasons.map((r) => html`<li class="${r.ok ? '' : 'bad'}">${r.ok ? '✓' : '✗'} ${r.text}</li>`);
+  // Both ads are the viewer's (their own ad + a post they imported): confirming gives the post's contact.
+  const own = match?.mine && match.other && match.other.user_id === match.mine.user_id;
   return html`<div class="match">
     ${adCard(ad, html`<b class="pct ${pct >= 70 ? 'ok' : ''}">${pct}%</b>`)}
+    ${match?.other_status === 'confirmed' && ownCategory ? html`<div class="other-yes">${OTHER_CONFIRMED[ownCategory]}</div>` : ''}
     <div class="why"><span class="muted">Почему похоже:</span><ul>${why}</ul></div>
     ${match && labels ? html`<div class="row">
       <button class="btn ghost" data-decide="rejected" data-id="${match.id}">${labels.reject}</button>
-      <button class="btn ok" data-decide="confirmed" data-id="${match.id}">${match.status === 'confirmed' ? 'Вы подтвердили · написать' : labels.accept}</button>
+      <button class="btn ok" data-decide="confirmed" data-id="${match.id}" data-own="${own ? 1 : ''}">${match.status === 'confirmed' ? 'Вы подтвердили · написать' : labels.accept}</button>
     </div>` : ''}
   </div>`;
 }
@@ -80,7 +100,9 @@ export function bindDecisions(root, onChanged) {
       if (r?.chat_id) location.hash = `#/chats/${r.chat_id}`;
       else if (r?.contact) {
         const c = r.contact;
-        alert(`Автор объявления не пользуется Лапкой — свяжитесь напрямую (${c.source}).\n${[c.phone, c.source_url].filter(Boolean).join('\n')}`);
+        const head = b.dataset.own ? 'Оба объявления ваши. Свяжитесь с автором поста по телефону или ссылке.'
+          : `Автор объявления не пользуется Лапкой — свяжитесь напрямую (${SOURCE[c.source]?.short ?? c.source}).`;
+        alert([head, c.phone, safeUrl(c.source_url)].filter(Boolean).join('\n'));
       }
       if (r) onChanged();
       b.disabled = false;
@@ -98,7 +120,8 @@ export function chips(name, options, value, multi = false) {
 
 /** Click on a chip: single chips toggle off when pressed again. Reads values back with chipValue(). */
 export function bindChips(root, onChange) {
-  for (const box of $$('[data-chips]', root)) {
+  // root is either one chips box or a container of several
+  for (const box of root.matches('[data-chips]') ? [root] : $$('[data-chips]', root)) {
     box.onclick = (e) => {
       const b = e.target.closest('.chip');
       if (!b) return;
@@ -115,15 +138,73 @@ export function chipValue(root, name, numeric = false) {
   return box.dataset.multi ? vals : vals[0];
 }
 
-export const attrEditor = (a) => html`
-  <label class="label">Вид</label>${chips('species', ATTR.species, a.species)}
-  <label class="label">Размер</label>${chips('size', ATTR.size, a.size)}
-  <label class="label">Окрас (можно несколько)</label>${chips('colors', ATTR.colors, a.colors, true)}
-  <label class="label">Шерсть</label>${chips('fur', ATTR.fur, a.fur)}`;
+// --- attributes: editor with recognition hints (mobile AttrEditor + RecognitionSummary) ---
+const UNSURE = 0.5;
+const HINT_NAMES = { species: 'вид', colors: 'окрас', fur: 'шерсть', age: 'возраст', breed: 'порода', marks: 'приметы', size: 'размер' };
 
+/** "по фото · 87%" / "из текста" next to a section title; "проверьте" when the photo guess is weak. */
+function attrTitle(title, k, hints) {
+  const source = hints?.sources?.[k];
+  const conf = hints?.confidence?.[k];
+  const fromPhoto = source === 'photo' || source === 'both';
+  const unsure = fromPhoto && source !== 'both' && conf != null && conf < UNSURE;
+  const note = !source ? '' : source === 'text' ? 'из текста'
+    : `${source === 'both' ? 'фото + текст' : 'по фото'}${conf != null ? ` · ${Math.round(conf * 100)}%` : ''}`;
+  return html`<div class="attr-title"><span class="label">${title}</span>${note ? html`<span class="hint">${note}</span>` : ''}${unsure ? html`<span class="hint warn-text">проверьте</span>` : ''}</div>`;
+}
+
+export function attrEditor(a, hints) {
+  const breeds = a.species && BREEDS_BY_SPECIES[a.species];
+  return html`
+    ${attrTitle('Вид', 'species', hints)}${chips('species', ATTR.species, a.species)}
+    ${breeds ? html`${attrTitle('Порода', 'breed', hints)}${chips('breed', Object.fromEntries([...breeds, 'mixed'].map((b) => [b, ATTR.breed[b]])), a.breed)}` : ''}
+    ${attrTitle('Возраст', 'age', hints)}${chips('age', ATTR.age, a.age)}
+    ${attrTitle('Размер', 'size', hints)}${chips('size', ATTR.size, a.size)}
+    ${attrTitle('Окрас (можно несколько)', 'colors', hints)}${chips('colors', ATTR.colors, a.colors, true)}
+    ${attrTitle('Шерсть', 'fur', hints)}${chips('fur', ATTR.fur, a.fur)}
+    ${attrTitle('Приметы (можно несколько)', 'marks', hints)}${chips('marks', ATTR.marks, a.marks, true)}`;
+}
+
+/** Reads the editor back. Fields not on screen (e.g. breed for a species without breeds) keep their value from `base`. */
 export function readAttrs(root, base = {}) {
-  const colors = chipValue(root, 'colors');
-  return { ...base, species: chipValue(root, 'species'), size: chipValue(root, 'size', true), colors: colors.length ? colors : undefined, fur: chipValue(root, 'fur') };
+  const has = (k) => !!$(`[data-chips="${k}"]`, root);
+  const one = (k, numeric) => (has(k) ? chipValue(root, k, numeric) : base[k]);
+  const many = (k) => { if (!has(k)) return base[k]; const v = chipValue(root, k); return v.length ? v : undefined; };
+  return { ...base, species: one('species'), breed: one('breed'), age: one('age'), size: one('size', true), colors: many('colors'), fur: one('fur'), marks: many('marks') };
+}
+
+/**
+ * Renders the attribute editor into `box` and keeps it live: a new species redraws the breed row and drops
+ * a breed of another species («беспородный» fits any). Returns { get, set } for the current attributes.
+ */
+export function mountAttrs(box, initial = {}, hints) {
+  let a = { ...initial };
+  const draw = () => {
+    render(box, attrEditor(a, hints));
+    bindChips(box, (name) => {
+      a = readAttrs(box, a);
+      if (name !== 'species') return;
+      if (a.breed !== 'mixed' && !BREEDS_BY_SPECIES[a.species]?.includes(a.breed)) a.breed = undefined;
+      draw();
+    });
+  };
+  draw();
+  return {
+    get: () => (a = readAttrs(box, a)),
+    set: (next, nextHints = hints) => { a = { ...next }; hints = nextHints; draw(); },
+  };
+}
+
+/** "Распознали: …" after POST /api/analyze, with the photo guesses the model wasn't sure about. */
+export function recognitionSummary(attrs, hints) {
+  const text = attrsText(attrs);
+  const unsure = Object.entries(hints?.sources ?? {})
+    .filter(([k, src]) => src === 'photo' && (hints.confidence?.[k] ?? 1) < UNSURE).map(([k]) => HINT_NAMES[k] ?? k);
+  return html`<div class="recognized" aria-live="polite">
+    <b>${text ? `Распознали: ${text}` : 'Ничего не распознали — отметьте признаки вручную'}</b>
+    ${text ? html`<span class="muted small">Проверьте и поправьте — ниже видно, что взято с фото, а что из текста.</span>` : ''}
+    ${unsure.length ? html`<span class="warn-text">Не уверены по фото: ${unsure.join(', ')}</span>` : ''}
+  </div>`;
 }
 
 // --- map: Leaflet + 2GIS tiles, as in mobile MapView (no API key) ---
