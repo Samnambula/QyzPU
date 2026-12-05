@@ -19,7 +19,7 @@ const COLORS = {
   tabby: ['полосат', 'тигров', 'мраморн', 'пятнист'],
 };
 // Colour nouns: "кошечка-черепашка", "калико" — matched as prefixes, without the adjective-ending check.
-const COLOR_NOUNS = { tricolor: ['черепашк', 'калико'] };
+const COLOR_NOUNS = { tricolor: ['черепаш', 'калико'] }; // черепашка, черепашечка (not черепаха — a turtle)
 // Ordinal scale: neighbouring words count as a partial match instead of a miss.
 const SIZES = [
   [0, ['крошечн', 'миниатюр', 'карликов', 'кроха', 'малыш', 'маленьк', 'мелк']],

@@ -31,6 +31,7 @@ test('round 2: words people use on OLX/Telegram', () => {
   assert.equal(rex.species, 'dog');
   assert.deepEqual(rex.colors, ['ginger']);
   assert.deepEqual(extractFromText('кошечка-черепашка, белые лапки').colors, ['tricolor']);
+  assert.deepEqual(extractFromText('Кошечка-черепашечка, белые лапки').colors, ['tricolor']); // diminutive, seen on a phone
   assert.equal(extractFromText('средняя бежевая собака, ладит с кошками').species, 'dog');
   assert.deepEqual(extractFromText('волнистый попугай голубой').colors, ['gray']);
   for (const t of ['кобелёк', 'сучка', 'псина']) assert.equal(extractFromText(t).species, 'dog', t);
