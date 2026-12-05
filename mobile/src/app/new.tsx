@@ -69,8 +69,9 @@ export default function NewAd() {
       const r = await api<Analysis>('/analyze', { form: photoForm(toUpload, { text: `${title} ${description}`, category }) });
       const uploaded = r.photo ?? (newUri ? null : photo);
       setPhoto(uploaded);
-      // Keep what the user already chose by hand; fill in the rest.
-      setAttrs((prev) => ({ ...r.attrs, ...Object.fromEntries(Object.entries(prev).filter(([, v]) => v != null && (!Array.isArray(v) || v.length))) }));
+      // Show exactly what was recognized now; the owner corrects it by hand if needed. Merging with the previous
+      // chips kept a stale "Собака" next to "Распознали: Кошка" after the text was rewritten.
+      setAttrs(r.attrs);
       setRecognized(r.attrs);
       setHints({ confidence: r.confidence, sources: r.sources });
       if (r.title_suggestion) setTitle((t) => t.trim() ? t : r.title_suggestion!); // only fill an empty title
