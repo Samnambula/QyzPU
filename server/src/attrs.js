@@ -4,7 +4,7 @@
 // Stems are matched against word prefixes, which covers Russian endings (рыжий/рыжая/рыжего).
 const SPECIES = {
   cat: ['кот', 'кош', 'кис', 'котен', 'котик', 'кошеч'],
-  dog: ['соба', 'пес', 'пёс', 'пса', 'псу', 'псом', 'псы', 'псов', 'щен', 'псин', 'собач', 'песик', 'пёсик', 'дворняж', 'терьер'],
+  dog: ['соба', 'пес', 'пёс', 'пса', 'псу', 'псом', 'псы', 'псов', 'щен', 'псин', 'собач', 'песик', 'пёсик', 'дворняж', 'терьер', 'кобел', 'кобелё', 'сучк'], // not «сука»: a swear word
   bird: ['птиц', 'попуг', 'голубь', 'голубк', 'канаре', 'птен'],
   rabbit: ['крол', 'хомя', 'морская свин', 'шиншил', 'крыс'],
 };
@@ -13,11 +13,13 @@ const COLORS = {
   white: ['бел', 'белоснежн'],
   gray: ['сер', 'дымчат', 'голуб', 'пепельн'],
   ginger: ['рыж', 'оранжев', 'огненн', 'медн'],
-  brown: ['коричнев', 'шоколадн', 'бур', 'каштанов'],
+  brown: ['коричнев', 'коричневат', 'шоколадн', 'бур', 'каштанов'],
   cream: ['бежев', 'палев', 'песочн', 'кремов', 'светл', 'золотист'],
   tricolor: ['трехцветн', 'трёхцветн', 'триколор', 'черепахов'],
   tabby: ['полосат', 'тигров', 'мраморн', 'пятнист'],
 };
+// Colour nouns: "кошечка-черепашка", "калико" — matched as prefixes, without the adjective-ending check.
+const COLOR_NOUNS = { tricolor: ['черепашк', 'калико'] };
 // Ordinal scale: neighbouring words count as a partial match instead of a miss.
 const SIZES = [
   [0, ['крошечн', 'миниатюр', 'карликов', 'кроха', 'малыш', 'маленьк', 'мелк']],
@@ -65,10 +67,10 @@ const EXACT_BREED_WORDS = new Set(['такса', 'таксу', 'таксы', 'т
 // Includes the common case endings of the noun (иті, итім, иттер, …). Adjectives don't decline before a noun.
 const KZ = {
   species: {
-    cat: ['мысық', 'мысығы', 'мысығым', 'мысықтар', 'мысықты', 'мысықтың', 'мысыққа', 'мысықтан'],
-    dog: ['ит', 'иті', 'итім', 'итті', 'иттер', 'иттің', 'итке', 'иттен', 'күшік', 'күшігі', 'күшігім', 'күшіктер'],
+    cat: ['мысық', 'мысығы', 'мысығым', 'мысықтар', 'мысықты', 'мысықтың', 'мысыққа', 'мысықтан', 'мысықпен', 'мысығымен'],
+    dog: ['ит', 'иті', 'итім', 'итті', 'иттер', 'иттің', 'итке', 'иттен', 'итпен', 'итіммен', 'күшік', 'күшігі', 'күшігім', 'күшіктер', 'күшікпен', 'күшігімен'],
   },
-  young: ['күшік', 'күшігі', 'күшігім', 'күшіктер'],
+  young: ['күшік', 'күшігі', 'күшігім', 'күшіктер', 'күшікпен', 'күшігімен'],
   colors: { black: ['қара'], white: ['ақ'], gray: ['сұр'], ginger: ['сары', 'жирен'], brown: ['қоңыр'] },
 };
 
@@ -128,7 +130,7 @@ function hits(ws, stems) {
 }
 
 // Colour stems must be followed by an adjective ending, so "сер" matches "серая" but not "сердце"/"серьги".
-const ADJ_END = /^(еньк|оват|ист)?(ый|ий|ая|яя|ое|ее|ые|ие|ого|его|ой|ей|ую|юю|ым|им|ых|их|ому|ему|ыми|ими|ою|ь|о|е|)$/; // "о|е": compound colours like "чёрно-белый"
+const ADJ_END = /^(еньк|оват|еват|ист)?(ый|ий|ая|яя|ое|ее|ые|ие|ого|его|ой|ей|ую|юю|ым|им|ых|их|ому|ему|ыми|ими|ою|ь|о|е|)$/; // "о|е": compound colours like "чёрно-белый"
 function colorHit(ws, i, stems) {
   const w = ws[i];
   if (!stems.some((s) => w.startsWith(norm(s)) && ADJ_END.test(w.slice(norm(s).length)))) return false;
@@ -170,19 +172,30 @@ function ageFromNumbers(text) {
 
 // Words that start like a species stem but aren't animals: "который" (кот), "кошелёк" (кош), "кисть" (кис).
 const NOT_SPECIES = ['котор', 'кошел', 'кист', 'кисел'];
+// An animal after these words is a companion or a comparison, not the subject: "ладит с кошками", "кот как хаски".
+const NOT_SUBJECT = new Set(['с', 'со', 'к', 'ко', 'от', 'без', 'как']);
+
+/** Species of the ad: the earliest animal word in the text, skipping ones after NOT_SUBJECT words. */
+function mainSpecies(ws) {
+  for (const [i, w] of ws.entries()) {
+    if (NOT_SUBJECT.has(ws[i - 1]) || starts(w, NOT_SPECIES)) continue;
+    const sp = Object.keys(SPECIES).find((k) => starts(w, SPECIES[k])) ?? Object.keys(KZ.species).find((k) => KZ.species[k].includes(w));
+    if (sp) return sp;
+  }
+  // Two-word stems ("морская свинка") can't be matched word by word.
+  return Object.keys(SPECIES).find((k) => SPECIES[k].some((st) => st.includes(' ') && ws.join(' ').includes(norm(st))));
+}
 
 export function extractFromText(text = '') {
   const ws = words(text);
   const attrs = {};
   const breedHit = breedOf(ws);
-  const animalWords = ws.filter((w) => !starts(w, NOT_SPECIES));
-  const species = Object.keys(SPECIES).find((k) => hits(animalWords, SPECIES[k]))
-    ?? Object.keys(KZ.species).find((k) => ws.some((w) => KZ.species[k].includes(w)))
-    ?? breedHit?.species;
+  const species = mainSpecies(ws) ?? breedHit?.species;
   if (species) attrs.species = species;
 
   const colors = Object.keys(COLORS).filter((k) => ws.some((_, i) => colorHit(ws, i, COLORS[k]))
-    || ws.some((w) => (KZ.colors[k] ?? []).includes(w)));
+    || ws.some((w) => (KZ.colors[k] ?? []).includes(w))
+    || ws.some((w) => starts(w, COLOR_NOUNS[k] ?? [])));
   if (colors.length) attrs.colors = colors;
   const size = SIZES.find(([, stems]) => hits(ws.filter((w) => !w.startsWith('среднеазиат')), stems)); // a breed, not a size
   if (size) attrs.size = size[0];
