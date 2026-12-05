@@ -189,3 +189,69 @@ h2.flush { margin-top: 0; }
 .rules { border: 1px solid var(--bad); border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
 .rules ul { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .auth-card .check span a { text-decoration: underline; }
+
+/* --- phone (≤ 760px) ---------------------------------------------------------- */
+.scrim, .phone-only { display: none; }
+.table-scroll { overflow-x: auto; }
+
+@media (max-width: 760px) {
+  .wide-only { display: none; } .phone-only { display: block; }
+  /* 16px inputs stop iOS from zooming into a field on focus */
+  input, select, textarea { font-size: 16px; }
+  h1 { font-size: 22px; margin-bottom: 12px; }
+
+  .top { height: 56px; padding: 0 12px; gap: 8px; }
+  .logo { font-size: 19px; gap: 8px; } .logo img { width: 32px; height: 32px; }
+  .top .help { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; }
+  .bell, .avatar { width: 36px; height: 36px; }
+
+  /* Left panel becomes a drawer over the page */
+  .side { position: fixed; top: 56px; bottom: 0; left: 0; z-index: 1500; width: 260px; transform: none; transition: transform .2s ease; box-shadow: 4px 0 24px rgba(0,0,0,.15); }
+  .nav-closed .side { width: 260px; transform: translateX(-100%); box-shadow: none; }
+  .side nav { width: 260px; } .side nav a { padding: 13px 12px; font-size: 16px; }
+  body:not(.nav-closed) .scrim { display: block; position: fixed; inset: 56px 0 0; z-index: 1400; background: rgba(0,0,0,.35); }
+
+  main { padding: 14px 12px 88px; }
+  .fab { right: 16px; bottom: 16px; width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; }
+  .fab .ic { width: 26px; height: 26px; }
+  .toast { left: 12px; right: 12px; transform: none; bottom: 84px; text-align: center; }
+
+  /* Feed: search on its own row, two cards per row */
+  .searchbar { flex-wrap: wrap; } .search { flex-basis: 100%; }
+  .searchbar .btn { flex: 1; padding: 10px; }
+  .filter-grid { grid-template-columns: 1fr; }
+  .filters .row { flex-wrap: wrap; } .filters .row .btn { width: 100%; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid.wide, .stats { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .noimg { font-size: 18px; } .noimg.big { font-size: 28px; }
+  .ad-body { padding: 8px 10px 10px; } .ad-title { font-size: 14px; } .ad-body .muted { font-size: 12px; }
+
+  /* Tabs and chip rows scroll sideways instead of wrapping into tall blocks */
+  .tabs, .map-bar .chips { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .tab, .chip { white-space: nowrap; flex: none; }
+
+  .map-bar { left: 52px; right: 12px; top: 10px; }
+  .map-bar .muted { display: none; }
+
+  .ad-photo { max-height: 360px; } .ad-map { height: 200px; }
+  .pick-map { height: 260px; }
+  .smart-row { grid-template-columns: 1fr; } .smart-photo { min-height: 180px; }
+  .btn.big { width: 100%; }
+
+  /* Chats: one pane at a time */
+  .chats { grid-template-columns: 1fr; }
+  .chats.has-chat .chat-list, .chats:not(.has-chat) .chat { display: none; }
+  .chat-list { border-right: 0 !important; }
+  .chat-back { padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--text); font-weight: 600; }
+  .bubble { max-width: 85%; } .bubble img { max-width: 100%; }
+  .composer .btn { padding: 10px 14px; }
+
+  .admin-bar { flex-wrap: wrap; } .admin-search { width: 100%; }
+  .table th, .table td { padding: 8px 10px; white-space: nowrap; }
+  .reply-form { flex-direction: column; align-items: stretch; }
+
+  .auth { padding: 12px; } .auth-card { padding: 20px; }
+  .wide-card { width: 100%; max-height: none; }
+  .note { flex-direction: column; gap: 2px; }
+}

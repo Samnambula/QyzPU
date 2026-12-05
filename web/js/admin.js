@@ -65,13 +65,13 @@ function tickets(box, list, reload) {
 }
 
 function ads(box, list, reload) {
-  render(box, list.length ? html`<table class="card table">
+  render(box, list.length ? html`<div class="table-scroll"><table class="card table">
     <thead><tr><th>№</th><th>Объявление</th><th>Категория</th><th>Автор</th><th>Создано</th><th>Статус</th><th></th></tr></thead>
     <tbody>${list.map((a) => html`<tr>
       <td>${a.id}</td><td><a href="#/ad/${a.id}">${a.title}</a></td><td>${badge(a.category)}</td><td>${a.user_name}</td>
       <td class="muted">${ago(a.created_at)}</td><td>${a.status === 'active' ? 'активно' : 'закрыто'}</td>
       <td><button class="btn ghost danger small-btn" data-del="${a.id}" data-title="${a.title}" data-user="${a.user_name}">Удалить</button></td>
-    </tr>`)}</tbody></table>` : html`<div class="empty">Ничего не найдено</div>`);
+    </tr>`)}</tbody></table></div>` : html`<div class="empty">Ничего не найдено</div>`);
   for (const b of $$('[data-del]', box)) {
     b.onclick = () => confirm(`Удалить объявление «${b.dataset.title}» (${b.dataset.user})? Автор получит уведомление. Это нельзя отменить.`)
       && attempt(async () => { await api(`/admin/ads/${b.dataset.del}`, { method: 'DELETE' }); toast('Объявление удалено'); reload(); });
@@ -79,13 +79,13 @@ function ads(box, list, reload) {
 }
 
 function users(box, list, reload) {
-  render(box, list.length ? html`<table class="card table">
+  render(box, list.length ? html`<div class="table-scroll"><table class="card table">
     <thead><tr><th>№</th><th>Имя</th><th>Телефон</th><th>Почта</th><th>Объявлений</th><th>Статус</th><th></th></tr></thead>
     <tbody>${list.map((u) => html`<tr class="${u.blocked ? 'blocked' : ''}">
       <td>${u.id}</td><td>${u.name}${u.role === 'admin' ? html` <span class="muted small">админ</span>` : ''}</td><td>${u.phone}</td><td>${u.email ?? ''}</td>
       <td>${u.ads}</td><td>${u.blocked ? 'заблокирован' : u.verified ? 'подтверждён' : 'не подтверждён'}</td>
       <td>${u.role !== 'admin' ? html`<button class="btn ghost small-btn ${u.blocked ? '' : 'danger'}" data-block="${u.id}" data-on="${u.blocked ? '' : 1}" data-name="${u.name}, ${u.phone}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>` : ''}</td>
-    </tr>`)}</tbody></table>` : html`<div class="empty">Никого не найдено</div>`);
+    </tr>`)}</tbody></table></div>` : html`<div class="empty">Никого не найдено</div>`);
   for (const b of $$('[data-block]', box)) {
     const block = !!b.dataset.on;
     b.onclick = () => confirm(block ? `Заблокировать ${b.dataset.name}? Все сессии пользователя будут завершены.` : `Разблокировать ${b.dataset.name}?`)
