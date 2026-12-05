@@ -3,8 +3,10 @@ import express from 'express';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFromText, validAttrs } from '../attrs.js';
+import { districtOf, DISTRICTS, fillDistricts, sourceOf, SOURCES } from '../catalog.js';
 import { CATEGORIES, getAd, HttpError, now, num, str, UPLOADS } from '../common.js';
 import { adFromRow, db, publicAd } from '../db.js';
+import { parseExternal } from '../import.js';
 import { haversineKm } from '../match.js';
 import { searchScore } from '../search.js';
 import { matchesFor, runMatching, SEEKER } from './matches.js';
@@ -12,8 +14,17 @@ import { embeddingFor } from './recognition.js';
 
 export const adsRouter = express.Router();
 
-/** Validated editable fields of an ad (shared by create and edit). */
-function adFields(b, user) {
+fillDistricts(db); // here rather than in seed.js, so it also runs with DEMO=off
+
+/** Link to the original post: only http(s), so the app never opens javascript: or file: links. */
+function sourceUrl(v) {
+  const url = str(v, 500, 'Ссылка');
+  if (url && !/^https?:\/\/\S+$/i.test(url)) throw new HttpError(400, 'Ссылка должна начинаться с http:// или https://');
+  return url;
+}
+
+/** Validated editable fields of an ad (shared by create and edit; on edit, `old` keeps where the ad came from). */
+function adFields(b, user, old) {
   if (!CATEGORIES.includes(b.category)) throw new HttpError(400, 'Неизвестная категория');
   const photo = str(b.photo, 100, 'Фото');
   if (photo && (!/^[\w.-]+$/.test(photo) || !existsSync(join(UPLOADS, photo)))) throw new HttpError(400, 'Фото не найдено');
@@ -21,10 +32,17 @@ function adFields(b, user) {
   const title = str(b.title, 120, 'Название', true);
   const lost_at = num(b.lost_at);
   if (lost_at != null && lost_at > now() + 864e5) throw new HttpError(400, 'Дата не может быть в будущем');
+  let source_url = sourceUrl(b.source_url === undefined ? old?.source_url : b.source_url);
+  const source = b.source || old?.source || (source_url ? sourceOf(source_url) : 'lapka');
+  if (!SOURCES.includes(source)) throw new HttpError(400, 'Неизвестная площадка');
+  if (source === 'lapka') source_url = null;
+  if (b.district && !DISTRICTS[b.district]) throw new HttpError(400, 'Неизвестный район');
+  const [lat, lng, address] = [num(b.lat), num(b.lng), str(b.address, 200, 'Адрес')];
   return {
     category: b.category, title, description,
-    phone: str(b.phone, 20, 'Телефон') ?? user.phone, reward: num(b.reward), lost_at,
-    lat: num(b.lat), lng: num(b.lng), address: str(b.address, 200, 'Адрес'), photo,
+    // A post from another platform without a phone must not get the phone of whoever moved it here.
+    phone: str(b.phone, 20, 'Телефон') ?? (source === 'lapka' ? user.phone : ''), reward: num(b.reward), lost_at,
+    lat, lng, address, photo, source, source_url, district: districtOf({ district: b.district, address, lat, lng }),
     // Fall back to text extraction if the client skipped the recognition step.
     attrs: validAttrs(b.attrs && Object.keys(b.attrs).length ? b.attrs : extractFromText(`${title} ${description}`)),
   };
@@ -33,9 +51,10 @@ function adFields(b, user) {
 adsRouter.post('/ads', async (req, res) => {
   const ad = { ...adFields(req.body, req.user), user_id: req.user.id, created_at: now() };
   ad.embedding = await embeddingFor(ad);
-  const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
-    ad.lat, ad.lng, ad.address, ad.photo, JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.created_at);
+  const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at, district, source, source_url)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
+    ad.lat, ad.lng, ad.address, ad.photo, JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.created_at,
+    ad.district, ad.source, ad.source_url);
   ad.id = Number(lastInsertRowid);
   runMatching(ad);
   res.status(201).json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });
@@ -46,6 +65,9 @@ adsRouter.get('/ads', (req, res) => {
   const where = [mine ? 'user_id = ?' : "status = 'active'"];
   const params = mine ? [req.user.id] : [];
   if (CATEGORIES.includes(category)) { where.push('category = ?'); params.push(category); }
+  if (DISTRICTS[req.query.district]) { where.push('district = ?'); params.push(req.query.district); }
+  if (req.query.source === 'external') where.push("source != 'lapka'");
+  else if (SOURCES.includes(req.query.source)) { where.push('source = ?'); params.push(req.query.source); }
   // shortcut: search scores up to 500 newest ads in memory, move to SQLite FTS when the catalog grows.
   let rows = db.prepare(`SELECT * FROM ads WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`).all(...params).map(adFromRow);
 
@@ -69,6 +91,13 @@ adsRouter.get('/ads', (req, res) => {
   res.json(rows.map(publicAd));
 });
 
+/** Draft from the text of a post on another platform; the client saves it with the usual POST /ads. */
+adsRouter.post('/import/parse', (req, res) => {
+  const text = str(req.body.text, 5000, 'Текст объявления', true);
+  const source = SOURCES.includes(req.body.source) ? req.body.source : undefined;
+  res.json({ draft: parseExternal(text, { source, source_url: sourceUrl(req.body.source_url) }) });
+});
+
 adsRouter.get('/ads/:id', (req, res) => {
   const ad = getAd(req.params.id);
   if (!ad) throw new HttpError(404, 'Объявление не найдено');
@@ -80,12 +109,13 @@ adsRouter.get('/ads/:id', (req, res) => {
 adsRouter.put('/ads/:id', async (req, res) => {
   const old = getAd(req.params.id);
   if (!old || old.user_id !== req.user.id) throw new HttpError(404, 'Объявление не найдено');
-  const ad = { ...old, ...adFields(req.body, req.user) };
+  const ad = { ...old, ...adFields(req.body, req.user, old) };
   const looksChanged = ad.photo !== old.photo || ad.category !== old.category || JSON.stringify(ad.attrs) !== JSON.stringify(old.attrs);
   if (looksChanged) ad.embedding = await embeddingFor(ad);
-  db.prepare(`UPDATE ads SET category=?, title=?, description=?, phone=?, reward=?, lost_at=?, lat=?, lng=?, address=?, photo=?, attrs=?, embedding=? WHERE id=?`)
+  db.prepare(`UPDATE ads SET category=?, title=?, description=?, phone=?, reward=?, lost_at=?, lat=?, lng=?, address=?, photo=?, attrs=?, embedding=?,
+    district=?, source=?, source_url=? WHERE id=?`)
     .run(ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at, ad.lat, ad.lng, ad.address, ad.photo,
-      JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.id);
+      JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.district, ad.source, ad.source_url, ad.id);
   db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND status = 'new'").run(ad.id, ad.id);
   if (ad.status === 'active') runMatching(ad);
   res.json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });

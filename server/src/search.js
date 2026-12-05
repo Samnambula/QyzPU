@@ -1,6 +1,7 @@
 // Loose text search: matches by normalized attributes ("рыжий котик" finds an ad with
 // species=cat, colors=[ginger]), by word stems, and tolerates one-letter typos.
 import { extractFromText, words, stem } from './attrs.js';
+import { DISTRICTS } from './catalog.js';
 
 function lev1(a, b) {
   // true when edit distance <= 1
@@ -23,7 +24,7 @@ export function searchScore(query, ad) {
   if (q.colors && a.colors) score += 2 * q.colors.filter((c) => a.colors.includes(c)).length;
   if (q.size != null && a.size != null) score += Math.abs(q.size - a.size) <= 0.5 ? 1 : 0;
   if (q.fur && q.fur === a.fur) score += 1;
-  const adWords = words(`${ad.title} ${ad.description} ${ad.address ?? ''}`);
+  const adWords = words(`${ad.title} ${ad.description} ${ad.address ?? ''} ${DISTRICTS[ad.district]?.name ?? ''}`);
   for (const t of words(query)) {
     const s = stem(t);
     if (adWords.some((w) => w.startsWith(s) || (w.length > 3 && s.startsWith(stem(w))))) score += 1;

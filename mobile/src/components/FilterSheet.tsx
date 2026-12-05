@@ -2,23 +2,30 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DISTRICT, districtShort, SOURCE } from '@/lib/catalog';
 import { ATTR, C, CATEGORY, s } from '@/lib/ui';
 import { Chips } from './AttrEditor';
 
 export type Filters = {
   category: string; species?: string; size?: number; colors: string[]; fur?: string;
-  reward: boolean; period: string; radius: number; sort: string;
+  reward: boolean; period: string; radius: number; sort: string; district?: string; source: string;
 };
-export const DEFAULT_FILTERS: Filters = { category: 'all', colors: [], reward: false, period: 'all', radius: 0, sort: 'new' };
+export const DEFAULT_FILTERS: Filters = { category: 'all', colors: [], reward: false, period: 'all', radius: 0, sort: 'new', source: 'all' };
 
 export const CATEGORIES: Record<string, string> = { all: 'Все', ...Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.short])) };
 export const PERIODS: Record<string, string> = { all: 'За всё время', '1': 'За сутки', '3': 'За 3 дня', '7': 'За неделю', '30': 'За месяц' };
 export const RADII: Record<string, string> = { 0: 'Везде', 1: '1 км', 3: '3 км', 5: '5 км', 10: '10 км' };
 export const SORTS: Record<string, string> = { new: 'Сначала новые', old: 'Сначала старые', near: 'Ближе ко мне', reward: 'По награде' };
+export const SOURCES: Record<string, string> = {
+  all: 'Все', lapka: 'Лапка', external: 'С других площадок',
+  ...Object.fromEntries(Object.entries(SOURCE).filter(([k]) => k !== 'lapka').map(([k, v]) => [k, v.short])),
+};
 
 /** Human labels of the filters that differ from the defaults, each with a way to reset just that one. */
 export function activeFilters(f: Filters): { label: string; reset: Partial<Filters> }[] {
   const out: { label: string; reset: Partial<Filters> }[] = [];
+  if (f.district) out.push({ label: DISTRICT[f.district]?.name ?? f.district, reset: { district: undefined } });
+  if (f.source !== 'all') out.push({ label: SOURCES[f.source], reset: { source: 'all' } });
   if (f.species) out.push({ label: ATTR.species[f.species], reset: { species: undefined } });
   if (f.size != null) out.push({ label: ATTR.size[f.size], reset: { size: undefined } });
   for (const c of f.colors) out.push({ label: ATTR.colors[c], reset: { colors: f.colors.filter((x) => x !== c) } });
@@ -39,7 +46,7 @@ export function FilterSheet({ visible, value, onApply, onClose }: { visible: boo
   const insets = useSafeAreaInsets();
   const [d, setD] = useState(value);
   const set = (p: Partial<Filters>) => setD((x) => ({ ...x, ...p }));
-  const toggle = <K extends 'species' | 'size' | 'fur'>(k: K, v: Filters[K]) => set({ [k]: d[k] === v ? undefined : v } as Partial<Filters>);
+  const toggle = <K extends 'species' | 'size' | 'fur' | 'district'>(k: K, v: Filters[K]) => set({ [k]: d[k] === v ? undefined : v } as Partial<Filters>);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onShow={() => setD(value)}>
@@ -52,6 +59,8 @@ export function FilterSheet({ visible, value, onApply, onClose }: { visible: boo
         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
           <Section title="Категория"><Chips options={CATEGORIES} value={d.category} onChange={(category) => set({ category })} /></Section>
           <Section title="Сортировка"><Chips options={SORTS} value={d.sort} onChange={(sort) => set({ sort })} /></Section>
+          <Section title="Район"><Chips options={districtShort} value={d.district} onChange={(v) => toggle('district', v)} /></Section>
+          <Section title="Площадка"><Chips options={SOURCES} value={d.source} onChange={(source) => set({ source })} /></Section>
           <Section title="Вид животного"><Chips options={ATTR.species} value={d.species} onChange={(v) => toggle('species', v)} /></Section>
           <Section title="Размер"><Chips<number> options={ATTR.size} value={d.size} onChange={(v) => toggle('size', v)} /></Section>
           <Section title="Окрас">

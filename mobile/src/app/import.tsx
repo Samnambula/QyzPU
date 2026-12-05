@@ -1,11 +1,121 @@
-import { Text, View } from 'react-native';
-import { s } from '@/lib/ui';
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { AttrEditor, Chips } from '@/components/AttrEditor';
+import { DateTimeField } from '@/components/DateTimeField';
+import { Ad, api, Attrs, Category, photoForm } from '@/lib/api';
+import { districtShort, SOURCE } from '@/lib/catalog';
+import { C, CATEGORY, s } from '@/lib/ui';
 
-// Placeholder from step 0: Beka builds import from other platforms here (docs/team/03-beka.md).
+// Answer of POST /api/import/parse (docs/team/CONTRACT.md §4.4).
+type Draft = {
+  category: Category | null; title: string; description: string; phone: string | null; lost_at: number | null;
+  district: string | null; address: string | null; attrs: Attrs; source: string; source_url: string | null;
+};
+
+const PLATFORMS = Object.fromEntries(Object.entries(SOURCE).filter(([k]) => k !== 'lapka').map(([k, v]) => [k, v.short]));
+const CATEGORIES = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.short]));
+
+/** Paste a post from OLX/Telegram/Instagram/WhatsApp → check the parsed draft → save it as an ad in the catalog. */
 export default function Import() {
+  const [text, setText] = useState('');
+  const [source, setSource] = useState<string | undefined>();
+  const [url, setUrl] = useState('');
+  const [d, setD] = useState<Draft | null>(null);
+  const [date, setDate] = useState(new Date());
+  const [photo, setPhoto] = useState<{ uri: string; name: string } | null>(null);
+  const [busy, setBusy] = useState<'parse' | 'photo' | 'save' | null>(null);
+  const set = (p: Partial<Draft>) => setD((x) => x && { ...x, ...p });
+
+  const run = async (what: 'parse' | 'photo' | 'save', fn: () => Promise<void>) => {
+    setBusy(what);
+    try { await fn(); } catch (e: any) { Alert.alert('Ошибка', e.message); } finally { setBusy(null); }
+  };
+
+  const parse = () => run('parse', async () => {
+    const { draft } = await api<{ draft: Draft }>('/import/parse', { body: { text, source, source_url: url.trim() || undefined } });
+    setD(draft);
+    setDate(new Date(draft.lost_at ?? Date.now()));
+    if (!draft.category) Alert.alert('Выберите категорию', 'Не удалось понять из текста, потерян питомец или найден.');
+  });
+
+  const pickPhoto = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return Alert.alert('Нет доступа', 'Разрешите доступ к фото');
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [1, 1] });
+    if (r.canceled) return;
+    const uri = r.assets[0].uri;
+    run('photo', async () => {
+      const a = await api<{ photo: string | null; attrs: Attrs }>('/analyze', { form: photoForm(uri, { text: d?.description }) });
+      if (a.photo) setPhoto({ uri, name: a.photo });
+      // What came from the text (and the user's edits) wins over the photo's guesses.
+      set({ attrs: { ...a.attrs, ...d?.attrs } });
+    });
+  };
+
+  const save = () => run('save', async () => {
+    if (!d?.category) throw new Error('Выберите категорию');
+    const dated = d.category === 'lost' || d.category === 'found';
+    const ad = await api<Ad>('/ads', {
+      body: { ...d, lost_at: dated ? date.getTime() : null, photo: photo?.name ?? null, phone: d.phone?.trim() || null },
+    });
+    router.replace(`/ad/${ad.id}`);
+  });
+
   return (
-    <View style={[s.screen, { padding: 16 }]}>
-      <Text style={s.muted}>Скоро здесь можно будет перенести объявление с OLX, Telegram, Instagram или WhatsApp.</Text>
-    </View>
+    <ScrollView style={s.screen} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+      <Text style={s.muted}>
+        Хозяин и нашедший часто пишут на разных площадках. Вставьте текст поста — мы разберём его, найдём похожие объявления и сообщим их авторам.
+      </Text>
+      <Text style={s.label}>Текст объявления</Text>
+      <TextInput style={[s.input, { minHeight: 140, textAlignVertical: 'top' }]} multiline value={text} onChangeText={setText}
+        placeholder="Скопируйте сюда текст поста целиком, вместе с телефоном" />
+      <Text style={s.label}>Площадка</Text>
+      <Chips options={PLATFORMS} value={source} onChange={(v: string) => setSource(source === v ? undefined : v)} />
+      <Text style={s.label}>Ссылка на пост (необязательно)</Text>
+      <TextInput style={s.input} value={url} onChangeText={setUrl} placeholder="https://t.me/…" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+      <Pressable style={[s.btn, { marginTop: 16, opacity: text.trim() ? 1 : 0.5 }]} disabled={!text.trim() || !!busy} onPress={parse}>
+        {busy === 'parse' ? <ActivityIndicator color="#fff" /> : <Ionicons name="sparkles" size={18} color="#fff" />}
+        <Text style={s.btnText}>{d ? 'Разобрать заново' : 'Разобрать'}</Text>
+      </Pressable>
+
+      {d && (
+        <View style={{ marginTop: 24 }}>
+          <Text style={s.h2}>Проверьте черновик</Text>
+          <Text style={s.label}>Категория</Text>
+          <Chips options={CATEGORIES} value={d.category ?? undefined} onChange={(category: string) => set({ category: category as Category })} />
+          <Text style={s.label}>Название</Text>
+          <TextInput style={s.input} value={d.title} onChangeText={(title) => set({ title })} maxLength={120} />
+          <Text style={s.label}>Описание</Text>
+          <TextInput style={[s.input, { minHeight: 100, textAlignVertical: 'top' }]} multiline value={d.description} onChangeText={(description) => set({ description })} maxLength={3000} />
+          <Text style={s.label}>Телефон автора</Text>
+          <TextInput style={s.input} value={d.phone ?? ''} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" placeholder="Нет в тексте — свяжутся по ссылке" />
+          {(d.category === 'lost' || d.category === 'found') && (
+            <>
+              <Text style={s.label}>{d.category === 'lost' ? 'Когда потерялся' : 'Когда нашли'}</Text>
+              <DateTimeField value={date} onChange={setDate} />
+            </>
+          )}
+          <Text style={s.label}>Район</Text>
+          <Chips options={districtShort} value={d.district ?? undefined} onChange={(v: string) => set({ district: d.district === v ? null : v })} />
+          <Text style={s.label}>Адрес или ориентир</Text>
+          <TextInput style={s.input} value={d.address ?? ''} onChangeText={(address) => set({ address })} maxLength={200} placeholder="ул. Розыбакиева, у ТРЦ" />
+          <Text style={s.label}>Приметы</Text>
+          <AttrEditor value={d.attrs} onChange={(attrs) => set({ attrs })} />
+          <Text style={s.label}>Фото (необязательно)</Text>
+          <Pressable style={[s.btnGhost, { justifyContent: 'flex-start', paddingHorizontal: 12 }]} onPress={pickPhoto} disabled={!!busy}>
+            {photo ? <Image source={{ uri: photo.uri }} style={{ width: 48, height: 48, borderRadius: 8 }} /> : <Ionicons name="image" size={20} color={C.text} />}
+            {busy === 'photo' ? <ActivityIndicator color={C.primary} /> : <Text style={s.btnGhostText}>{photo ? 'Заменить фото' : 'Добавить фото из поста'}</Text>}
+          </Pressable>
+          <Pressable style={[s.btn, { marginTop: 24 }]} disabled={!!busy} onPress={save}>
+            {busy === 'save' ? <ActivityIndicator color="#fff" /> : <Ionicons name="checkmark" size={18} color="#fff" />}
+            <Text style={s.btnText}>Сохранить в каталог</Text>
+          </Pressable>
+        </View>
+      )}
+    </ScrollView>
   );
 }

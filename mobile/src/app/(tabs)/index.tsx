@@ -44,6 +44,8 @@ export default function Feed() {
     const p: Record<string, string> = {};
     if (f.category !== 'all') p.category = f.category;
     if (query) p.q = query;
+    if (f.district) p.district = f.district;
+    if (f.source !== 'all') p.source = f.source;
     if (f.species) p.species = f.species;
     if (f.size != null) p.size = String(f.size);
     if (f.colors.length) p.colors = f.colors.join(',');
@@ -117,6 +119,16 @@ export default function Feed() {
                 </Pressable>
               </ScrollView>
             )}
+
+            <Pressable onPress={() => router.push('/import')} accessibilityRole="button"
+              style={[s.card, s.row, { paddingVertical: 10, borderStyle: 'dashed', borderColor: C.primary }]}>
+              <Ionicons name="git-pull-request" size={20} color={C.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: '700', color: C.text }}>Добавить с другой площадки</Text>
+                <Text style={s.muted}>Видели пост в OLX, Telegram, Instagram или WhatsApp? Перенесите — мы поищем совпадения</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={C.muted} />
+            </Pressable>
 
             {!loading && !error && <Text style={s.muted}>Найдено: {ads.length}</Text>}
           </View>
