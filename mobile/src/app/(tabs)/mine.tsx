@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { AdCard, Photo } from '@/components/AdCard';
 import { CreateFab } from '@/components/CreateFab';
-import { Ad, api } from '@/lib/api';
+import { Ad, api, Match } from '@/lib/api';
 import { ago, C, s } from '@/lib/ui';
 
 type Chat = { id: number; ad_id: number; ad_title: string; ad_photo: string | null; other_name: string; last_text: string | null; last_at: number | null };
@@ -27,16 +27,27 @@ export default function Mine() {
   const [tab, setTab] = useState<Tab>('ads');
   const [ads, setAds] = useState<Ad[]>([]);
   const [chats, setChats] = useState<Chat[]>([]);
+  const [newMatches, setNewMatches] = useState(0);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
-    Promise.all([api<Ad[]>('/ads?mine=1').then(setAds), api<Chat[]>('/chats').then(setChats)]).catch(() => {}).finally(() => setLoading(false));
+    Promise.all([api<Ad[]>('/ads?mine=1').then(setAds), api<Chat[]>('/chats').then(setChats), api<Match[]>('/matches?status=new').then((l) => setNewMatches(l.length))]).catch(() => {}).finally(() => setLoading(false));
   }, []);
   useFocusEffect(load);
 
   return (
     <View style={s.screen}>
+      <Pressable onPress={() => router.push('/matches')} style={[s.card, s.row, { marginHorizontal: 12, marginTop: 12, gap: 10 }]}>
+        <Ionicons name="git-compare" size={22} color={C.primary} />
+        <Text style={[s.h2, { flex: 1 }]}>Мои совпадения</Text>
+        {newMatches > 0 && (
+          <View style={{ backgroundColor: C.primary, borderRadius: 11, minWidth: 22, paddingHorizontal: 7, paddingVertical: 2, alignItems: 'center' }}>
+            <Text style={{ color: C.primaryText, fontWeight: '700', fontSize: 13 }}>{newMatches}</Text>
+          </View>
+        )}
+        <Ionicons name="chevron-forward" size={18} color={C.muted} />
+      </Pressable>
       <View style={{ flexDirection: 'row', paddingHorizontal: 12, paddingTop: 8 }} accessibilityRole="tablist">
         <TabButton on={tab === 'ads'} onPress={() => setTab('ads')} label={`Объявления (${ads.length})`} icon="albums" />
         <TabButton on={tab === 'chats'} onPress={() => setTab('chats')} label={`Чаты (${chats.length})`} icon="chatbubbles" />

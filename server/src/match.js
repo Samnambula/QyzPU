@@ -62,40 +62,78 @@ function timeScore(lost, found) {
   return { value, reason: days < -1 ? 'найден раньше, чем потерян' : d === 0 ? 'в тот же день' : `разница ${d} дн.` };
 }
 
-const WEIGHTS = { photo: 0.4, color: 0.2, size: 0.1, place: 0.15, time: 0.15 };
+// Breed, age and marks only count when both sides state them: a missing word is not a missing trait.
+const PERMANENT_MARKS = new Set(['tag', 'chip', 'heterochromia', 'short_tail', 'limp', 'white_chest', 'white_paws', 'spot']);
+const label = (dict, k) => RU[dict]?.[k] ?? k; // Askar adds RU.breed/age/marks; until then show the key
 
-/** a = the ad we search for, b = candidate. Returns { score, reasons } or null if species differ. */
+function furScore(a, b) {
+  if (!a || !b) return null;
+  return a === b ? { value: 1, reason: RU.fur[a] } : { value: 0, reason: `шерсть: ${RU.fur[a]} / ${RU.fur[b]}` };
+}
+
+function breedScore(a, b) {
+  if (!a || !b || a === 'mixed' || b === 'mixed') return null;
+  return a === b ? { value: 1, reason: `порода совпадает: ${label('breed', a)}` }
+    : { value: 0, reason: `порода отличается: «${label('breed', a)}» и «${label('breed', b)}»` };
+}
+
+function ageScore(a, b) {
+  if (!a || !b) return null;
+  // A puppy lost a month ago may be described as adult by the finder — differing age is weak evidence against.
+  return a === b ? { value: 1, reason: `возраст совпадает: ${label('age', a)}` }
+    : { value: 0.3, reason: `возраст: «${label('age', a)}» и «${label('age', b)}»` };
+}
+
+function marksScore(a = [], b = []) {
+  if (!a.length || !b.length) return null;
+  const same = a.filter((m) => b.includes(m));
+  const text = (ms) => ms.map((m) => label('marks', m)).join(', ');
+  if (same.some((m) => PERMANENT_MARKS.has(m))) return { value: 1, weight: 0.25, reason: `совпадают приметы: ${text(same)}` };
+  // Collars and harnesses come off or get swapped, so they are weak evidence either way.
+  if (same.length) return { value: 0.7, weight: 0.08, reason: `совпадают приметы: ${text(same)}` };
+  return { value: 0.3, weight: 0.08, reason: `приметы разные: «${text(a)}» и «${text(b)}»` };
+}
+
+const WEIGHTS = { fur: 0.15, photo: 0.4, color: 0.2, size: 0.1, place: 0.15, time: 0.15, breed: 0.15, age: 0.05 };
+
+/** a = the ad we search for, b = candidate. Returns { score, reasons, signals } or null if species differ. */
 export function compare(a, b) {
   const [aa, ba] = [a.attrs ?? {}, b.attrs ?? {}];
   if (aa.species && ba.species && aa.species !== ba.species) return null;
   const adoption = a.category === 'adopt_wish' || b.category === 'adopt_wish';
   const lostAd = a.category === 'lost' ? a : b;
   const parts = {
+    fur: furScore(aa.fur, ba.fur),
     photo: photoScore(a.embedding, b.embedding, (a.category === 'adopt_wish' && !a.photo) || (b.category === 'adopt_wish' && !b.photo)),
     color: colorScore(aa.colors, ba.colors),
     size: sizeScore(aa.size, ba.size),
     // A wish to adopt is not about where/when, only how the pet looks.
     place: adoption ? null : placeScore(a, b),
     time: adoption ? null : timeScore(lostAd, lostAd === a ? b : a),
+    breed: breedScore(aa.breed, ba.breed),
+    age: ageScore(aa.age, ba.age),
+    marks: marksScore(aa.marks, ba.marks),
   };
   let sum = 0, weight = 0;
   const reasons = [];
+  const signals = [];
   if (aa.species && ba.species) reasons.push({ ok: true, text: `вид: ${RU.species[aa.species]}` });
-  if (aa.fur && ba.fur) reasons.push({ ok: aa.fur === ba.fur, text: aa.fur === ba.fur ? RU.fur[aa.fur] : `шерсть: ${RU.fur[aa.fur]} / ${RU.fur[ba.fur]}` });
-  for (const [k, p] of Object.entries(parts)) {
+  for (const [key, p] of Object.entries(parts)) {
     if (!p) continue;
-    sum += WEIGHTS[k] * p.value;
-    weight += WEIGHTS[k];
-    reasons.push({ ok: p.value >= 0.5, text: p.reason });
+    const w = p.weight ?? WEIGHTS[key];
+    sum += w * p.value;
+    weight += w;
+    const ok = p.value >= 0.5;
+    reasons.push({ ok, text: p.reason });
+    signals.push({ key, value: Math.round(p.value * 100) / 100, weight: w, ok, text: p.reason });
   }
   if (!weight) return null;
   let score = sum / weight;
-  if (aa.fur && ba.fur && aa.fur !== ba.fur) score *= 0.85;
   // Colours the users confirmed and that clearly differ outweigh a vaguely similar photo.
   if (parts.color?.value === 0) score *= 0.7;
   // One signal alone (e.g. only colour) is weak evidence — don't let it reach 100%.
-  if (weight < 0.3) score *= 0.7;
-  return { score: Math.round(score * 100) / 100, reasons };
+  if (weight - (parts.fur ? WEIGHTS.fur : 0) < 0.3) score *= 0.7;
+  return { score: Math.round(score * 100) / 100, reasons, signals };
 }
 
 export function rank(ad, candidates, min = 0.35) {

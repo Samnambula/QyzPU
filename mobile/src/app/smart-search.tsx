@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Chips } from '@/components/AttrEditor';
 import { MatchCard } from '@/components/MatchCard';
-import { Ad, api, Attrs, photoForm, Reason } from '@/lib/api';
+import { Ad, api, Attrs, photoForm, Reason, Signal } from '@/lib/api';
 import { attrsText, C, s } from '@/lib/ui';
 
 // "I'm looking for" → which ads to search through.
@@ -17,7 +17,7 @@ export default function SmartSearch() {
   const [uri, setUri] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ attrs: Attrs; results: { ad: Ad; score: number; reasons: Reason[] }[] } | null>(null);
+  const [result, setResult] = useState<{ attrs: Attrs; results: { ad: Ad; score: number; reasons: Reason[]; signals?: Signal[] }[] } | null>(null);
 
   const pick = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
@@ -58,7 +58,7 @@ export default function SmartSearch() {
         <View style={{ gap: 16, marginTop: 8 }}>
           {!!attrsText(result.attrs) && <Text style={s.muted}>Распознали: {attrsText(result.attrs)}</Text>}
           <Text style={s.h2}>{result.results.length ? `Найдено: ${result.results.length}` : 'Похожих объявлений пока нет'}</Text>
-          {result.results.map((r) => <MatchCard key={r.ad.id} ad={r.ad} score={r.score} reasons={r.reasons} />)}
+          {result.results.map((r) => <MatchCard key={r.ad.id} ad={r.ad} score={r.score} reasons={r.reasons} signals={r.signals} />)}
         </View>
       )}
     </ScrollView>

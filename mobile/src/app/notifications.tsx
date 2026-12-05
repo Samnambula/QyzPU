@@ -18,6 +18,7 @@ export default function Notifications() {
   const open = (n: Notification) => {
     if (n.support_id) router.push('/support');
     else if (n.chat_id) router.push(`/chat/${n.chat_id}`);
+    else if (n.match_id) router.push('/matches');
     else if (n.ad_id) router.push(`/ad/${n.ad_id}`);
   };
 
