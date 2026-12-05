@@ -181,3 +181,52 @@ test('demo: a found ad with a photo is not outranked by photo-less posts, and po
     for (const { photo } of db.prepare('SELECT photo FROM ads WHERE photo IS NOT NULL').all()) rmSync(new URL(`../uploads/${photo}`, import.meta.url), { force: true });
   }
 });
+
+test('cities: all 90, found in post text, saved on ads, filtered; different cities without a map point don\'t match on place', async () => {
+  const { CITIES, cityOf } = await import('../src/catalog.js');
+  assert.equal(Object.keys(CITIES).length, 90); // stat.gov.kz: 90 cities in Kazakhstan
+  // web and mobile keep their own copy of the list (like districts): every city, same key and name, nothing extra
+  const { readFileSync } = await import('node:fs');
+  for (const file of ['../../web/js/api.js', '../../mobile/src/lib/catalog.ts']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const block = src.slice(src.indexOf('CITY_REGIONS'), src.indexOf('];', src.indexOf('CITY_REGIONS')));
+    const copy = Object.fromEntries([...block.matchAll(/(\w+): '([^']+)'/g)].map(([, k, n]) => [k, n]));
+    assert.deepEqual(copy, CITIES, file);
+  }
+  for (const [text, want] of [['Пропал кот в Астане', 'astana'], ['найдена собака, Караганды', 'karaganda'], ['в Усть-Каменогорске', 'ust_kamenogorsk'],
+    ['из Павлодара', 'pavlodar'], ['ул. Сатпаева, угол Абая', null], ['Талгарский тракт', null], ['Алматинская область', null]]) {
+    assert.equal(cityOf({ text }), want, text);
+  }
+  assert.equal(cityOf({ district: 'medeu', text: 'Астана' }), 'almaty'); // an Almaty district wins over a name in the text
+
+  const lost = { category: 'lost', attrs: { species: 'cat', colors: ['black'] }, lost_at: 0 };
+  const far = compare({ ...lost, city: 'astana' }, { ...lost, category: 'found', city: 'almaty' });
+  assert.deepEqual(far.signals.find((s) => s.key === 'place'), { key: 'place', value: 0, weight: 0.15, ok: false, text: 'разные города: Астана и Алматы' });
+  assert.equal(compare({ ...lost, city: 'almaty' }, { ...lost, category: 'found', city: 'almaty' }).signals.some((s) => s.key === 'place'), false);
+
+  const { default: app } = await import('../src/index.js');
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const call = async (path, body, token, method) => {
+    const r = await fetch(base + path, { method: method ?? (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const reg = await call('/auth/register', { name: 'Айгерим', phone: '+77075556677', email: 'aigerim@test.kz', password: 'Rex-is-home-42', consent: true });
+    const { token } = (await call('/auth/register/verify', { phone: '+77075556677', phone_code: reg.body.dev_phone_code, email_code: reg.body.dev_email_code })).body;
+    const astana = await call('/ads', { category: 'lost', title: 'Пропала кошка', city: 'astana', district: 'medeu', lost_at: Date.now() }, token);
+    assert.equal(astana.status, 201);
+    assert.deepEqual([astana.body.city, astana.body.district], ['astana', null]); // districts belong to Almaty only
+    const almaty = (await call('/ads', { category: 'lost', title: 'Пропал пёс', district: 'medeu', lost_at: Date.now() }, token)).body;
+    assert.deepEqual([almaty.city, almaty.district], ['almaty', 'medeu']); // no city given: the district says Almaty
+    assert.equal((await call('/ads', { category: 'lost', title: 'x', city: 'paris' }, token)).status, 400);
+    const listed = (await call('/ads?city=astana', null, token)).body;
+    assert.ok(listed.length && listed.every((a) => a.city === 'astana'));
+    const edited = await call(`/ads/${astana.body.id}`, { category: 'lost', title: 'Пропала кошка', city: 'karaganda' }, token, 'PUT');
+    assert.equal(edited.body.city, 'karaganda');
+    const { draft } = (await call('/import/parse', { text: 'Нашли рыжую собаку в Шымкенте возле рынка. Звоните +7 701 111 22 33' }, token)).body;
+    assert.equal(draft.city, 'shymkent');
+  } finally {
+    server.close();
+  }
+});

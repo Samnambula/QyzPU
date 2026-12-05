@@ -3,7 +3,7 @@ import express from 'express';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFromText, validAttrs } from '../attrs.js';
-import { districtOf, DISTRICTS, fillDistricts, sourceOf, SOURCES } from '../catalog.js';
+import { addCityColumn, CITIES, cityOf, districtOf, DISTRICTS, fillDistricts, sourceOf, SOURCES } from '../catalog.js';
 import { CATEGORIES, getAd, HttpError, now, num, str, UPLOADS } from '../common.js';
 import { adFromRow, db, publicAd } from '../db.js';
 import { parseExternal } from '../import.js';
@@ -14,6 +14,7 @@ import { embeddingFor } from './recognition.js';
 
 export const adsRouter = express.Router();
 
+addCityColumn(db);
 fillDistricts(db); // here rather than in seed.js, so it also runs with DEMO=off
 
 /** Link to the original post: only http(s), so the app never opens javascript: or file: links. */
@@ -37,12 +38,16 @@ function adFields(b, user, old) {
   if (!SOURCES.includes(source)) throw new HttpError(400, 'Неизвестная площадка');
   if (source === 'lapka') source_url = null;
   if (b.district && !DISTRICTS[b.district]) throw new HttpError(400, 'Неизвестный район');
+  if (b.city && !CITIES[b.city]) throw new HttpError(400, 'Неизвестный город');
   const [lat, lng, address] = [num(b.lat), num(b.lng), str(b.address, 200, 'Адрес')];
+  const inAlmaty = districtOf({ district: b.district, address, lat, lng });
+  const city = cityOf({ city: b.city, district: inAlmaty, text: address }) ?? old?.city ?? null;
+  const district = !city || city === 'almaty' ? inAlmaty : null; // districts are Almaty's
   return {
     category: b.category, title, description,
     // A post from another platform without a phone must not get the phone of whoever moved it here.
     phone: str(b.phone, 20, 'Телефон') ?? (source === 'lapka' ? user.phone : ''), reward: num(b.reward), lost_at,
-    lat, lng, address, photo, source, source_url, district: districtOf({ district: b.district, address, lat, lng }),
+    lat, lng, address, photo, source, source_url, district, city,
     // Fall back to text extraction if the client skipped the recognition step.
     attrs: validAttrs(b.attrs && Object.keys(b.attrs).length ? b.attrs : extractFromText(`${title} ${description}`)),
   };
@@ -51,10 +56,10 @@ function adFields(b, user, old) {
 adsRouter.post('/ads', async (req, res) => {
   const ad = { ...adFields(req.body, req.user), user_id: req.user.id, created_at: now() };
   ad.embedding = await embeddingFor(ad);
-  const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at, district, source, source_url)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
+  const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at, district, source, source_url, city)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
     ad.lat, ad.lng, ad.address, ad.photo, JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.created_at,
-    ad.district, ad.source, ad.source_url);
+    ad.district, ad.source, ad.source_url, ad.city);
   ad.id = Number(lastInsertRowid);
   runMatching(ad);
   res.status(201).json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });
@@ -66,6 +71,7 @@ adsRouter.get('/ads', (req, res) => {
   const params = mine ? [req.user.id] : [];
   if (CATEGORIES.includes(category)) { where.push('category = ?'); params.push(category); }
   if (DISTRICTS[req.query.district]) { where.push('district = ?'); params.push(req.query.district); }
+  if (CITIES[req.query.city]) { where.push('city = ?'); params.push(req.query.city); }
   if (req.query.source === 'external') where.push("source != 'lapka'");
   else if (SOURCES.includes(req.query.source)) { where.push('source = ?'); params.push(req.query.source); }
   // shortcut: search scores up to 500 newest ads in memory, move to SQLite FTS when the catalog grows.
@@ -113,9 +119,9 @@ adsRouter.put('/ads/:id', async (req, res) => {
   const looksChanged = ad.photo !== old.photo || ad.category !== old.category || JSON.stringify(ad.attrs) !== JSON.stringify(old.attrs);
   if (looksChanged) ad.embedding = await embeddingFor(ad);
   db.prepare(`UPDATE ads SET category=?, title=?, description=?, phone=?, reward=?, lost_at=?, lat=?, lng=?, address=?, photo=?, attrs=?, embedding=?,
-    district=?, source=?, source_url=? WHERE id=?`)
+    district=?, source=?, source_url=?, city=? WHERE id=?`)
     .run(ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at, ad.lat, ad.lng, ad.address, ad.photo,
-      JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.district, ad.source, ad.source_url, ad.id);
+      JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.district, ad.source, ad.source_url, ad.city, ad.id);
   db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND seeker_status = 'new' AND finder_status = 'new'").run(ad.id, ad.id);
   if (ad.status === 'active') runMatching(ad);
   res.json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });
