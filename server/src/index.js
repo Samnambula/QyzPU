@@ -71,10 +71,17 @@ function useCode(key, code, what) {
 // Without real SMS/e-mail gateways the codes are echoed back so the app can be demoed; never in production.
 const devEcho = (real) => !real && process.env.NODE_ENV !== 'production';
 
+// The web app keeps the session in a cookie page scripts can't read (HttpOnly); the mobile app sends the token as Bearer.
+// SameSite=Lax: other sites can't send it with POST/PUT/PATCH/DELETE, so they can't act for the user. Only /api gets it.
+const SESSION_COOKIE = 'lapka_session';
+const sessionCookie = (req, token, maxAgeSec) => `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=${maxAgeSec}${req.secure ? '; Secure' : ''}`;
+const cookieToken = (req) => req.headers.cookie?.match(/(?:^|;\s*)lapka_session=([0-9a-f]{64})(?:;|$)/)?.[1];
+
 function startSession(user, res) {
   if (user.blocked) throw new HttpError(403, 'Аккаунт заблокирован. Напишите в поддержку');
   const token = randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)').run(hmac(token), user.id, now(), now() + SESSION_TTL);
+  res.setHeader('Set-Cookie', sessionCookie(res.req, token, SESSION_TTL / 1000));
   res.json({ token, user: publicUser(user) });
 }
 
@@ -179,10 +186,14 @@ const PUBLIC_READ = /^\/ads(\/\d+(\/similar)?)?$/;
 const GUEST = { id: 0, name: 'Гость', role: 'guest' };
 
 function auth(req, _res, next) {
-  const token = req.headers.authorization?.replace(/^Bearer /, '');
-  if (!token && req.method === 'GET' && PUBLIC_READ.test(req.path)) { req.user = GUEST; return next(); }
+  const bearer = req.headers.authorization?.replace(/^Bearer /, '');
+  const token = bearer || cookieToken(req);
   const s = token && db.prepare('SELECT * FROM sessions WHERE token_hash = ?').get(hmac(token));
-  if (!s || s.expires_at < now()) throw new HttpError(401, 'Нужно войти');
+  if (!s || s.expires_at < now()) {
+    // No session, or a stale cookie left in the browser: still a guest for reading. A wrong Bearer token is an error.
+    if (!bearer && req.method === 'GET' && PUBLIC_READ.test(req.path)) { req.user = GUEST; return next(); }
+    throw new HttpError(401, 'Нужно войти');
+  }
   req.user = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id);
   if (req.user.blocked) throw new HttpError(403, 'Аккаунт заблокирован. Напишите в поддержку');
   req.tokenHash = s.token_hash;
@@ -194,6 +205,7 @@ app.use('/api', recognitionRouter, adsRouter, matchesRouter);
 
 app.post('/api/auth/logout', (req, res) => {
   db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.tokenHash);
+  res.setHeader('Set-Cookie', sessionCookie(req, '', 0)); // the browser drops the cookie
   res.json({ ok: true });
 });
 

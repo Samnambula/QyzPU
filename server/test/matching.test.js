@@ -230,3 +230,27 @@ test('cities: all 90, found in post text, saved on ads, filtered; different citi
     server.close();
   }
 });
+
+test('web session in an HttpOnly cookie: set on sign-in, enough on its own, cleared on logout; a stale one reads as a guest', async () => {
+  const { default: app } = await import('../src/index.js');
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const post = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  try {
+    const reg = await (await post('/auth/register', { name: 'Дана', phone: '+77087778899', email: 'dana@test.kz', password: 'Rex-is-home-42', consent: true })).json();
+    const signedIn = await post('/auth/register/verify', { phone: '+77087778899', phone_code: reg.dev_phone_code, email_code: reg.dev_email_code });
+    const setCookie = signedIn.headers.get('set-cookie');
+    assert.match(setCookie, /^lapka_session=[0-9a-f]{64}; HttpOnly; SameSite=Lax; Path=\/api; Max-Age=2592000$/);
+    const { token } = await signedIn.json(); // the mobile app still gets the token
+    const cookie = setCookie.split(';')[0];
+    assert.equal(cookie, `lapka_session=${token}`);
+    assert.equal((await fetch(`${base}/me`, { headers: { cookie } })).status, 200); // the cookie alone signs in
+    const out = await post('/auth/logout', {}, { cookie });
+    assert.match(out.headers.get('set-cookie'), /^lapka_session=; HttpOnly; SameSite=Lax; Path=\/api; Max-Age=0$/);
+    assert.equal((await fetch(`${base}/me`, { headers: { cookie } })).status, 401);
+    assert.equal((await fetch(`${base}/ads`, { headers: { cookie } })).status, 200); // stale cookie: still a guest for reading
+    assert.equal((await post('/ads', { category: 'lost', title: 'x' }, { cookie })).status, 401);
+  } finally {
+    server.close();
+  }
+});
