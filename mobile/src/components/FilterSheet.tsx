@@ -2,13 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DISTRICT, districtShort, SOURCE } from '@/lib/catalog';
+import { CITIES, DISTRICT, districtShort, SOURCE } from '@/lib/catalog';
 import { ATTR, C, CATEGORY, s } from '@/lib/ui';
 import { Chips } from './AttrEditor';
+import { CityPicker } from './CityPicker';
 
 export type Filters = {
   category: string; species?: string; size?: number; colors: string[]; fur?: string;
-  reward: boolean; period: string; radius: number; sort: string; district?: string; source: string;
+  reward: boolean; period: string; radius: number; sort: string; city?: string; district?: string; source: string;
 };
 export const DEFAULT_FILTERS: Filters = { category: 'all', colors: [], reward: false, period: 'all', radius: 0, sort: 'new', source: 'all' };
 
@@ -24,6 +25,7 @@ export const SOURCES: Record<string, string> = {
 /** Human labels of the filters that differ from the defaults, each with a way to reset just that one. */
 export function activeFilters(f: Filters): { label: string; reset: Partial<Filters> }[] {
   const out: { label: string; reset: Partial<Filters> }[] = [];
+  if (f.city) out.push({ label: CITIES[f.city] ?? f.city, reset: { city: undefined, district: undefined } });
   if (f.district) out.push({ label: DISTRICT[f.district]?.name ?? f.district, reset: { district: undefined } });
   if (f.source !== 'all') out.push({ label: SOURCES[f.source], reset: { source: 'all' } });
   if (f.species) out.push({ label: ATTR.species[f.species], reset: { species: undefined } });
@@ -59,7 +61,11 @@ export function FilterSheet({ visible, value, onApply, onClose }: { visible: boo
         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
           <Section title="Категория"><Chips options={CATEGORIES} value={d.category} onChange={(category) => set({ category })} /></Section>
           <Section title="Сортировка"><Chips options={SORTS} value={d.sort} onChange={(sort) => set({ sort })} /></Section>
-          <Section title="Район"><Chips options={districtShort} value={d.district} onChange={(v) => toggle('district', v)} /></Section>
+          <Section title="Город">
+            {/* Districts are Almaty's: another city drops the district */}
+            <CityPicker value={d.city} empty="Все города" onChange={(city) => set({ city: city ?? undefined, district: city === 'almaty' ? d.district : undefined })} />
+          </Section>
+          {d.city === 'almaty' && <Section title="Район Алматы"><Chips options={districtShort} value={d.district} onChange={(v) => toggle('district', v)} /></Section>}
           <Section title="Площадка"><Chips options={SOURCES} value={d.source} onChange={(source) => set({ source })} /></Section>
           <Section title="Вид животного"><Chips options={ATTR.species} value={d.species} onChange={(v) => toggle('species', v)} /></Section>
           <Section title="Размер"><Chips<number> options={ATTR.size} value={d.size} onChange={(v) => toggle('size', v)} /></Section>

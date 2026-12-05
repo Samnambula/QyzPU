@@ -1,6 +1,29 @@
 import {
-  api, ATTR, attrsText, ago, BREEDS_BY_SPECIES, CATEGORY, DECISION_LABELS, DISTRICT, isExternal, money, photoUrl, safeUrl, SOURCE,
+  api, ATTR, attrsText, ago, BREEDS_BY_SPECIES, CATEGORY, CITIES, CITY_REGIONS, DECISION_LABELS, DISTRICT, isExternal, money, photoUrl, safeUrl, SOURCE,
 } from './api.js';
+
+/**
+ * <select> of the 90 cities grouped by region. `byName` stores the city's name (the profile keeps names), otherwise its key;
+ * `empty` adds a first option with no value («Все города» in filters, «Не указан» in forms).
+ */
+export const citySelect = (name, value, { empty, byName = false } = {}) => html`<select name="${name}" aria-label="Город">
+  ${empty ? html`<option value="">${empty}</option>` : ''}
+  ${CITY_REGIONS.map(([region, cities]) => html`<optgroup label="${region}">${Object.entries(cities).map(([k, n]) => {
+    const v = byName ? n : k;
+    return html`<option value="${v}" ${v === value ? 'selected' : ''}>${n}</option>`;
+  })}</optgroup>`)}
+</select>`;
+
+// shortcut: city centres come from OpenStreetMap's Nominatim (only the city name is sent, at most once per city per page
+// load); fine for a few users, move to stored coordinates of the 90 cities if the site gets busy.
+const centres = {};
+/** Centre of a city for the map, or null if the geocoder can't be reached. */
+export function cityCentre(key) {
+  if (!CITIES[key]) return Promise.resolve(null);
+  centres[key] ??= fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kz&city=${encodeURIComponent(CITIES[key])}`)
+    .then((r) => r.json()).then(([p]) => (p ? { lat: Number(p.lat), lng: Number(p.lon) } : null)).catch(() => null);
+  return centres[key];
+}
 
 // Every interpolated value is escaped unless it is itself html``: user text never becomes markup.
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -13,7 +36,6 @@ export const html = (strs, ...vals) => new Html(strs.reduce((out, s, i) => out +
 const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
@@ -49,12 +71,13 @@ export const sourceBadge = (source) => {
 
 export function adCard(ad, right = '') {
   const attrs = attrsText(ad.attrs);
-  const place = (ad.district && DISTRICT[ad.district]?.short) || ad.address;
+  const place = [CITIES[ad.city], (ad.district && DISTRICT[ad.district]?.short) || ad.address].filter(Boolean).join(', ');
   return html`<a class="card ad-card${ad.status === 'closed' ? ' closed' : ''}" href="#/ad/${ad.id}">
     ${ad.photo ? html`<img src="${photoUrl(ad.photo)}" alt="" loading="lazy">` : html`<div class="noimg">Нет фото</div>`}
     <div class="ad-body">
-      <div class="row wrap">${badge(ad.category)}${isExternal(ad) ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">закрыто</span>` : ''}<span class="grow"></span>${right}</div>
       <b class="ad-title">${ad.title}</b>
+      <div class="row wrap">${badge(ad.category)}${isExternal(ad) ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">закрыто</span>` : ''}<span class="grow"></span>${right}</div>
+      ${ad.description ? html`<p class="ad-desc">${ad.description}</p>` : ''}
       ${attrs ? html`<span class="muted">${attrs}</span>` : ''}
       ${ad.reward ? html`<span class="reward">Награда ${money(ad.reward)}</span>` : ''}
       <span class="muted small">${[place, ago(ad.lost_at ?? ad.created_at)].filter(Boolean).join(' · ')}</span>

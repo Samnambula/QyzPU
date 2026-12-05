@@ -1,7 +1,7 @@
 // Import from other platforms (owner: Beka): the user pastes a post's text, we turn it into a draft ad.
 // Real sites are never scraped: no API, their rules forbid it, and markup changes all the time.
 import { extractFromText, validAttrs } from './attrs.js';
-import { districtOf, sourceOf, SOURCES } from './catalog.js';
+import { cityOf, districtOf, sourceOf, SOURCES } from './catalog.js';
 
 const D = 864e5;
 // The earliest of these words decides: "Нашли собаку, ищем хозяина" is found, not lost.
@@ -70,13 +70,15 @@ export function parseExternal(text, { source, source_url } = {}, now = Date.now(
   // A real title has at least two words: skips "СРОЧНО!!!" and "Репост!".
   const title = lines.find((l) => (l.match(/\p{L}{2,}/gu) ?? []).length >= 2) ?? lines.find(Boolean) ?? 'Объявление с другой площадки';
   const address = text.match(ADDRESS)?.[0];
+  const district = districtOf({ address: text });
   return {
     category: category(t),
     title: shortTitle(title),
     description: text.trim().slice(0, 3000),
     phone: phone(text),
     lost_at: lostAt(t, now),
-    district: districtOf({ address: text }),
+    district,
+    city: cityOf({ district, text }),
     address: address ? clean(address).replace(TIME_TAIL, '').slice(0, 200) : null,
     attrs: validAttrs(extractFromText(text)),
     source: SOURCES.includes(source) && source !== 'lapka' ? source : sourceOf(source_url),

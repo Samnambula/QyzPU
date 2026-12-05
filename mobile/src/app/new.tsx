@@ -6,10 +6,12 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { AttrEditor, Chips, RecognitionHints } from '@/components/AttrEditor';
+import { CityPicker } from '@/components/CityPicker';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ALMATY, MapView } from '@/components/MapView';
 import { Ad, api, Attrs, Category, photoForm, photoUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { cityCentre, cityKey } from '@/lib/catalog';
 import { RecognitionSummary } from '@/components/RecognitionSummary';
 import { BREEDS_BY_SPECIES, C, CATEGORY, s } from '@/lib/ui';
 
@@ -60,6 +62,9 @@ export default function NewAd() {
   const [lostAt, setLostAt] = useState(() => new Date());
   const [point, setPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [address, setAddress] = useState('');
+  const [city, setCity] = useState<string | null>(() => cityKey(user?.city) ?? 'almaty');
+  const [fetched, setFetched] = useState<{ city: string; at: { lat: number; lng: number } | null } | null>(null);
+  const cityCenter = fetched?.city === city ? fetched.at : null; // a centre fetched for another city no longer applies
   const [busy, setBusy] = useState<'analyze' | 'save' | null>(null);
 
   useEffect(() => {
@@ -70,8 +75,16 @@ export default function NewAd() {
       if (ad.lost_at) setLostAt(new Date(ad.lost_at));
       if (ad.lat != null && ad.lng != null) setPoint({ lat: ad.lat, lng: ad.lng });
       setAddress(ad.address ?? '');
+      if (ad.city) setCity(ad.city);
     }, (e) => Alert.alert('Ошибка', e.message));
   }, [id]);
+
+  // Until a point is picked, the map shows the chosen city (it opens on Almaty).
+  useEffect(() => {
+    let alive = true;
+    if (city && city !== 'almaty') cityCentre(city).then((at) => alive && setFetched({ city, at }));
+    return () => { alive = false; };
+  }, [city]);
 
   const withPlace = category !== 'adopt_wish';
   const withTime = category === 'lost' || category === 'found';
@@ -136,7 +149,7 @@ export default function NewAd() {
       const ad = await api<{ id: number }>(id ? `/ads/${id}` : '/ads', {
         method: id ? 'PUT' : 'POST',
         body: {
-          category, title, description, phone, attrs, photo: uploaded,
+          category, city, title, description, phone, attrs, photo: uploaded,
           reward: category === 'lost' && reward ? Number(reward.replace(/\D/g, '')) : null,
           lost_at: withTime ? lostAt.getTime() : null,
           lat: withPlace ? point?.lat : null, lng: withPlace ? point?.lng : null, address: withPlace ? address : null,
@@ -155,6 +168,8 @@ export default function NewAd() {
       {!!id && <Stack.Screen options={{ title: 'Редактирование' }} />}
       <Text style={s.label}>Что случилось</Text>
       <Chips options={CATS} value={category} onChange={(c) => setCategory(c as Category)} />
+      <Text style={s.label}>Город</Text>
+      <CityPicker value={city} onChange={(c) => c && setCity(c)} />
 
       {category !== 'adopt_wish' && (
         <>
@@ -204,7 +219,7 @@ export default function NewAd() {
         <>
           <Text style={s.label}>{category === 'lost' ? 'Где видели в последний раз' : category === 'found' ? 'Где нашли' : 'Район'} — нажмите на карту</Text>
           <View style={{ height: 240, borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: C.line }}>
-            <MapView pick={point} onPick={pick} center={point ?? ALMATY} />
+            <MapView pick={point} onPick={pick} center={point ?? cityCenter ?? ALMATY} />
           </View>
           <Pressable style={[s.btnGhost, { marginTop: 8 }]} onPress={myLocation}><Ionicons name="locate" size={18} /><Text style={s.btnGhostText}>Моё местоположение</Text></Pressable>
           <TextInput style={[s.input, { marginTop: 8 }]} value={address} onChangeText={setAddress} placeholder="Адрес или ориентир" maxLength={200} />

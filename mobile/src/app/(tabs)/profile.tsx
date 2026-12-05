@@ -2,14 +2,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { CityPicker } from '@/components/CityPicker';
 import { api, User } from '@/lib/api';
+import { CITIES, cityKey } from '@/lib/catalog';
 import { useAuth } from '@/lib/auth';
 import { C, s } from '@/lib/ui';
 
 export default function Profile() {
   const { user, setUser, signOut } = useAuth();
   const [name, setName] = useState(user?.name ?? '');
-  const [city, setCity] = useState(user?.city ?? '');
+  // Old profiles may hold free text: show it as the listed city when the name matches.
+  const [city, setCity] = useState<string | null>(CITIES[cityKey(user?.city) ?? ''] ?? user?.city ?? null);
   const [stats, setStats] = useState<{ total: number; active: number } | null>(null);
 
   useFocusEffect(useCallback(() => { api<{ stats: { total: number; active: number } }>('/me').then((m) => setStats(m.stats), () => {}); }, []));
@@ -40,7 +43,7 @@ export default function Profile() {
         <Text style={[s.label, { marginTop: 0 }]}>Имя</Text>
         <TextInput style={s.input} value={name} onChangeText={setName} />
         <Text style={s.label}>Город</Text>
-        <TextInput style={s.input} value={city} onChangeText={setCity} />
+        <CityPicker byName value={city} empty="Не указан" onChange={setCity} />
         <Pressable style={[s.btn, { marginTop: 14 }]} onPress={save}><Text style={s.btnText}>Сохранить</Text></Pressable>
       </View>
 
