@@ -1,18 +1,50 @@
 // Catalog (owner: Beka, docs/team/03-beka.md): districts of Almaty and the platforms ads come from.
-import { haversineKm } from './match.js';
+import { readFileSync } from 'node:fs';
 import { words } from './attrs.js';
 
-// Keys: docs/team/CONTRACT.md §2.2. Centers checked against the demo ads in seed.js (see docs/team/results/beka.md).
+// Keys: docs/team/CONTRACT.md §2.2.
 export const DISTRICTS = {
-  alatau: { name: 'Алатауский район', stem: 'алатау', center: { lat: 43.285, lng: 76.835 } },
-  almaly: { name: 'Алмалинский район', stem: 'алмалин', center: { lat: 43.255, lng: 76.910 } },
-  auezov: { name: 'Ауэзовский район', stem: 'ауэзов', center: { lat: 43.225, lng: 76.855 } },
-  bostandyk: { name: 'Бостандыкский район', stem: 'бостандык', center: { lat: 43.205, lng: 76.895 } },
-  zhetysu: { name: 'Жетысуский район', stem: 'жетысу', center: { lat: 43.295, lng: 76.925 } },
-  medeu: { name: 'Медеуский район', stem: 'медеу', center: { lat: 43.245, lng: 76.965 } },
-  nauryzbay: { name: 'Наурызбайский район', stem: 'наурызбай', center: { lat: 43.195, lng: 76.800 } },
-  turksib: { name: 'Турксибский район', stem: 'турксиб', center: { lat: 43.335, lng: 76.965 } },
+  alatau: { name: 'Алатауский район', stem: 'алатау' },
+  almaly: { name: 'Алмалинский район', stem: 'алмалин' },
+  auezov: { name: 'Ауэзовский район', stem: 'ауэзов' },
+  bostandyk: { name: 'Бостандыкский район', stem: 'бостандык' },
+  zhetysu: { name: 'Жетысуский район', stem: 'жетысу' },
+  medeu: { name: 'Медеуский район', stem: 'медеу' },
+  nauryzbay: { name: 'Наурызбайский район', stem: 'наурызбай' },
+  turksib: { name: 'Турксибский район', stem: 'турксиб' },
 };
+
+// District boundaries from OpenStreetMap (ODbL), simplified; source and date are in the file.
+const BOUNDS = JSON.parse(readFileSync(new URL('../almaty-districts.json', import.meta.url), 'utf8')).districts;
+// Neighbouring polygons were simplified separately, so their shared border has slivers up to ~20 m wide.
+const GAP_KM = 0.1;
+
+/** Even-odd ray casting over all rings, so holes inside a district are excluded. */
+function inside(lng, lat, rings) {
+  let hit = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+  }
+  return hit;
+}
+
+/** Distance in km from a point to the nearest edge of a polygon (flat projection is fine at city scale). */
+function edgeKm(lng, lat, rings) {
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180), ky = 110.57;
+  let best = Infinity;
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i++) {
+      const [ax, ay] = [(ring[i - 1][0] - lng) * kx, (ring[i - 1][1] - lat) * ky];
+      const [bx, by] = [(ring[i][0] - lng) * kx, (ring[i][1] - lat) * ky];
+      const t = Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+      best = Math.min(best, Math.hypot(ax + t * (bx - ax), ay + t * (by - ay)));
+    }
+  }
+  return best;
+}
 
 export const SOURCES = ['lapka', 'olx', 'telegram', 'instagram', 'whatsapp', 'other'];
 
@@ -25,18 +57,18 @@ function districtInText(text) {
   return null;
 }
 
-/** Explicit key → district name in the address → nearest district center (inside Almaty only). */
+/** Explicit key → district name in the address → district whose boundary contains the point (outside Almaty: null). */
 export function districtOf({ district, address, lat, lng } = {}) {
   if (DISTRICTS[district]) return district;
   const named = address && districtInText(address);
   if (named) return named;
   if (lat == null || lng == null) return null;
-  // shortcut: rough city bounding box, replace together with the centers below.
-  if (lat < 43.15 || lat > 43.42 || lng < 76.70 || lng > 77.10) return null;
-  // shortcut: центры районов вместо полигонов, заменить на GeoJSON границ, если понадобится точность
-  let best = null, bestKm = Infinity;
-  for (const [key, d] of Object.entries(DISTRICTS)) {
-    const km = haversineKm({ lat, lng }, d.center);
+  const polygons = Object.entries(BOUNDS).flatMap(([key, d]) => d.polygons.map((rings) => [key, rings]));
+  const hit = polygons.find(([, rings]) => inside(lng, lat, rings));
+  if (hit) return hit[0];
+  let best = null, bestKm = GAP_KM;
+  for (const [key, rings] of polygons) {
+    const km = edgeKm(lng, lat, rings);
     if (km < bestKm) [best, bestKm] = [key, km];
   }
   return best;
