@@ -1,10 +1,14 @@
 // CLIP (runs locally, no API keys): image embeddings for photo similarity,
 // text embeddings for "хочу приютить" text→photo matching, zero-shot attribute detection.
 import {
-  AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextModelWithProjection, RawImage,
+  AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextModelWithProjection, env, RawImage,
 } from '@huggingface/transformers';
+import { fileURLToPath } from 'node:url';
 
 const MODEL = 'Xenova/clip-vit-base-patch32';
+// The model (~580 MB) is downloaded from huggingface.co once. Keep it in server/.models instead of the library's
+// default node_modules/.cache, so reinstalling packages doesn't download it again.
+env.cacheDir = fileURLToPath(new URL('../.models/', import.meta.url));
 let loading;
 
 function load() {
