@@ -1,10 +1,11 @@
-import { api, getToken, setToken } from './api.js';
-import { $, $$, attempt, html, icon, toast } from './ui.js';
+import { api, getToken, noteLink, setToken } from './api.js';
+import { $, $$, attempt, html, icon, render, toast } from './ui.js';
 import { pages } from './pages.js';
+import { CONSENT_KEY, privacyHtml, welcome } from './more.js';
 
 export const session = { user: null };
 
-const NAV = [['ads', 'Объявления'], ['map', 'Карта'], ['mine', 'Мои объявления'], ['chats', 'Сообщения']];
+const NAV = [['ads', 'Объявления'], ['search', 'Поиск по фото'], ['map', 'Карта'], ['mine', 'Мои объявления'], ['chats', 'Сообщения']];
 
 export const initial = (name) => (name?.trim()[0] ?? '?').toUpperCase();
 
@@ -15,6 +16,7 @@ function shell() {
       <button class="menu" aria-controls="side" title="Меню">${icon('menu')}</button>
       <a class="logo" href="#/ads"><img src="/logo.png" alt="">Лапка</a>
       <span class="grow"></span>
+      <a class="btn ghost help" href="#/support" data-nav="support">${icon('help')}Поддержка</a>
       <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
       <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
     </header>
@@ -44,10 +46,19 @@ function setNav(open) {
 let pollTimer;
 function pollNotifications() {
   clearInterval(pollTimer);
+  let lastId = null;
   const tick = () => api('/notifications').then((list) => {
     const n = list.filter((x) => !x.read).length;
     const b = $('.bell .count');
     if (b) { b.hidden = !n; b.textContent = n; }
+    // Desktop banners like mobile's system notifications; the first load only remembers where we are.
+    if (lastId != null && window.Notification?.permission === 'granted') {
+      for (const x of list.filter((y) => y.id > lastId && !y.read).reverse()) {
+        const note = new Notification('Лапка', { body: x.text, icon: '/logo.png', tag: `lapka-${x.id}` });
+        note.onclick = () => { window.focus(); const href = noteLink(x); if (href) location.hash = href; note.close(); };
+      }
+    }
+    lastId = Math.max(lastId ?? 0, ...list.map((x) => x.id));
   }, () => {});
   tick();
   pollTimer = setInterval(tick, 15e3);
@@ -60,6 +71,12 @@ async function route() {
   cleanup?.();
   cleanup = null;
   if (!session.user) {
+    // The policy is readable before sign-in: the consent screen and registration link to it.
+    if (name === 'privacy') {
+      document.body.innerHTML = '<div class="auth"><div class="card auth-card wide-card"></div></div>';
+      return render($('.auth-card'), html`${privacyHtml()}<a class="btn" href="#/login">Назад</a>`);
+    }
+    if (!localStorage.getItem(CONSENT_KEY)) return welcome(route);
     document.body.innerHTML = '';
     return renderLogin();
   }
@@ -80,6 +97,8 @@ async function route() {
 export function signIn({ token, user }) {
   setToken(token);
   session.user = user;
+  // Mobile asks for notification permission right after sign-in; the browser shows its own prompt.
+  if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
   location.hash = '#/ads';
   route();
 }
@@ -119,7 +138,7 @@ function renderLogin(mode = 'login', state = {}) {
       <label class="label">Город</label><input name="city" maxlength="60" placeholder="Алматы">
       <label class="label">Пароль — не короче 8 символов, буквы и цифры</label><input name="password" type="password" autocomplete="new-password" required minlength="8">
       <label class="label">Повторите пароль</label><input name="again" type="password" autocomplete="new-password" required>
-      <label class="check"><input type="checkbox" name="consent" required> Согласен с политикой конфиденциальности и обработкой персональных данных</label>
+      <label class="check"><input type="checkbox" name="consent" required> <span>Согласен с <a href="#/privacy" target="_blank">политикой конфиденциальности</a> и обработкой персональных данных</span></label>
       <button class="btn">Зарегистрироваться</button>
     </form>`,
     verify: html`<form>

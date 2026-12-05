@@ -53,7 +53,11 @@ export function ago(ts) {
   return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 }
 
-export const money = (n) => `${n.toLocaleString('ru-RU')} ₸`;
+/** Where a notification leads: the chat, the matched ad, the support page… */
+export const noteLink = (n) => (n.chat_id ? `#/chats/${n.chat_id}` : n.ad_id ? `#/ad/${n.ad_id}` : n.match_id ? '#/mine'
+  : n.support_id ? '#/support' : null);
+
+export const money =(n) => `${n.toLocaleString('ru-RU')} ₸`;
 export const dateTime = (ts) => new Date(ts).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Button captions by the viewer's own ad (same as mobile MatchDecision). */

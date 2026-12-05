@@ -1,4 +1,4 @@
-import { ago, api, ATTR, attrsText, CATEGORY, dateTime, money, photoUrl } from './api.js';
+import { ago, api, ATTR, attrsText, CATEGORY, dateTime, money, noteLink, photoUrl } from './api.js';
 import { initial, session, signOut } from './app.js';
 import {
   $, $$, adCard, adMarkers, ALMATY, attempt, attrEditor, badge, bindChips, bindDecisions, chips, chipValue, here, html, icon, makeMap,
@@ -6,6 +6,7 @@ import {
 } from './ui.js';
 
 import { admin } from './admin.js';
+import { printFlyer, privacy, smartSearch, support } from './more.js';
 
 const CATS = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.label]));
 
@@ -20,6 +21,7 @@ async function ads(root) {
   render(root, html`<div class="feed">
     <div class="searchbar">
       <label class="search">${icon('search')}<input type="search" name="q" placeholder="Рыжий кот с белой грудкой" value="${feed.q}" aria-label="Поиск"></label>
+      <a class="btn ghost" href="#/search" title="Найти похожих по фото и описанию">Поиск по фото</a>
       <button class="btn ghost${filtersOpen ? ' on' : ''}" data-toggle aria-expanded="${filtersOpen}">${icon('filter')}Фильтры<b class="count" data-active hidden></b></button>
     </div>
     <div class="filters card" ${filtersOpen ? '' : 'hidden'}>
@@ -98,19 +100,29 @@ async function ads(root) {
 }
 
 // --- map ---------------------------------------------------------------------
+// Where animals were last seen (same filters as mobile map tab; «хочу приютить» has no place).
+const MAP_FILTERS = { all: 'Все', lost: 'Потерялись', found: 'Найдены', rehome: 'Ищут дом' };
+
 async function mapPage(root) {
   render(root, html`<div class="map-page">
-    <div class="row map-bar">${chips('category', { all: 'Все', ...CATS }, 'all')}</div>
+    <div class="row map-bar">${chips('category', MAP_FILTERS, 'all')}<span class="muted small">Точки — где питомца видели в последний раз. Нажмите, чтобы открыть объявление.</span></div>
     <div class="map-full"></div>
   </div>`);
   const m = makeMap($('.map-full', root), { onMarker: (id) => { location.hash = `#/ad/${id}`; } });
-  const load = async () => {
+  const all = await attempt(() => api('/ads')) ?? [];
+  const draw = () => {
     const c = chipValue(root, 'category') ?? 'all';
-    m.setMarkers(adMarkers(await attempt(() => api(`/ads${c === 'all' ? '' : `?category=${c}`}`)) ?? []));
+    m.setMarkers(adMarkers(all.filter((a) => a.category !== 'adopt_wish' && (c === 'all' || a.category === c))));
   };
-  bindChips(root, load);
-  await load();
-  return () => m.map.remove();
+  bindChips(root, draw);
+  draw();
+  // Centre on the user only if they already allowed location; the map page never prompts.
+  let alive = true;
+  navigator.permissions?.query({ name: 'geolocation' }).then(async (p) => {
+    const pos = p.state === 'granted' && await here();
+    if (pos && alive) m.map.setView([pos.lat, pos.lng], 13, { animate: false }); // the map may be gone if the user left
+  }, () => {});
+  return () => { alive = false; m.map.remove(); };
 }
 
 // --- ad page -----------------------------------------------------------------
@@ -149,8 +161,8 @@ async function adPage(root, id) {
             <a class="btn ghost" href="#/new?id=${ad.id}">Редактировать</a>
             <button class="btn ghost" data-status>${ad.status === 'active' ? (ad.category === 'lost' ? 'Питомец нашёлся — закрыть' : 'Закрыть объявление') : 'Открыть снова'}</button>
             <button class="btn ghost danger" data-delete>Удалить объявление</button>` : ''}
-          ${ad.category !== 'adopt_wish' ? html`<button class="btn ghost" data-print>Распечатать листовку</button>` : ''}
-          <a class="muted small center" href="#/profile?support=${ad.id}">${ad.own ? 'Проблема с объявлением? Напишите в поддержку' : 'Пожаловаться или написать в поддержку'}</a>
+          ${ad.category !== 'adopt_wish' ? html`<button class="btn ghost" data-print>Листовка для печати (PDF)</button>` : ''}
+          <a class="muted small center" href="#/support?ad=${ad.id}">${ad.own ? 'Проблема с объявлением? Напишите в поддержку' : 'Пожаловаться или написать в поддержку'}</a>
         </div>
       </div>
     </div>
@@ -163,7 +175,7 @@ async function adPage(root, id) {
   on('[data-status]', () => attempt(async () => { await api(`/ads/${ad.id}`, { method: 'PATCH', body: { status: ad.status === 'active' ? 'closed' : 'active' } }); adPage(root, id); }));
   on('[data-delete]', () => confirm('Удалить объявление? Его фото, совпадения и переписка по нему будут удалены навсегда. Это нельзя отменить.')
     && attempt(async () => { await api(`/ads/${ad.id}`, { method: 'DELETE' }); location.hash = '#/mine'; }));
-  on('[data-print]', () => window.print());
+  on('[data-print]', () => printFlyer(ad));
 
   const box = $('[data-matches]', root);
   if (ad.own) {
@@ -382,11 +394,11 @@ async function chats(root, id) {
 // --- notifications -----------------------------------------------------------
 async function notifications(root) {
   const list = await api('/notifications');
-  const link = (n) => (n.chat_id ? `#/chats/${n.chat_id}` : n.match_id && n.ad_id ? `#/ad/${n.ad_id}` : n.match_id ? '#/mine' : n.support_id ? '#/profile' : n.ad_id ? `#/ad/${n.ad_id}` : null);
-  render(root, html`<h1>Уведомления</h1>${list.length ? html`<div class="list card">${list.map((n) => {
-    const href = link(n);
+  render(root, html`<div class="row"><h1 class="grow">Уведомления</h1>${desktopNotifyButton()}</div>${list.length ? html`<div class="list card">${list.map((n) => {
+    const href = noteLink(n);
     return html`<a class="note${n.read ? '' : ' unread'}" ${href ? html`href="${href}"` : ''}><span class="grow">${n.text}</span><span class="muted small">${dateTime(n.created_at)}</span></a>`;
   })}</div>` : html`<div class="empty">Уведомлений нет</div>`}`);
+  bindNotifyButton(root);
   if (list.some((n) => !n.read)) {
     await api('/notifications/read', { body: {} }).catch(() => {});
     const b = $('.bell .count');
@@ -394,53 +406,50 @@ async function notifications(root) {
   }
 }
 
-// --- profile + support -------------------------------------------------------
-const TOPICS = { app: 'Проблема с приложением', ad: 'Объявление', fraud: 'Мошенничество', account: 'Аккаунт', other: 'Другое' };
-
-async function profile(root, _id, query) {
-  const [me, tickets] = await Promise.all([api('/me'), api('/support')]);
-  const adId = query.get('support');
+// --- profile (mobile: app/(tabs)/profile.tsx) ----------------------------------
+async function profile(root) {
+  const me = await api('/me');
   render(root, html`<h1>Профиль</h1><div class="two">
-    <form class="card" data-me>
-      <h2>Мои данные</h2>
-      <label class="label">Имя</label><input name="name" value="${me.name}" maxlength="60" required>
-      <label class="label">Город</label><input name="city" value="${me.city ?? ''}" maxlength="60">
-      <p class="muted small">Телефон: ${me.phone}${me.email ? ` · Почта: ${me.email}` : ''}</p>
-      <p class="muted small">Объявлений: ${me.stats?.total ?? 0}, активных: ${me.stats?.active ?? 0}</p>
-      <button class="btn">Сохранить</button>
-      <button type="button" class="btn ghost danger" data-logout>Выйти</button>
-    </form>
-    <div class="card">
-      <h2>Техническая поддержка</h2>
-      <form data-support>
-        ${adId ? html`<p class="muted small">По объявлению №${adId}</p>` : ''}
-        <label class="label">Тема</label><select name="topic">${Object.entries(TOPICS).map(([k, l]) => html`<option value="${k}" ${adId && k === 'ad' ? 'selected' : ''}>${l}</option>`)}</select>
-        <label class="label">Сообщение</label><textarea name="text" rows="4" maxlength="3000" required></textarea>
-        <button class="btn">Отправить</button>
+    <div class="card profile-card">
+      <div class="row">
+        <span class="avatar big">${initial(me.name)}</span>
+        <div class="grow"><h2 class="flush">${me.name}</h2>
+          <span class="muted small block">${me.phone}${me.email ? ` · ${me.email}` : ''}</span>
+          <span class="muted small block">Объявлений: ${me.stats?.total ?? 0}, активных: ${me.stats?.active ?? 0}</span></div>
+      </div>
+      <form data-me>
+        <label class="label">Имя</label><input name="name" value="${me.name}" maxlength="60" required>
+        <label class="label">Город</label><input name="city" value="${me.city ?? ''}" maxlength="60">
+        <button class="btn">Сохранить</button>
       </form>
-      ${tickets.map((t) => html`<div class="ticket">
-        <span class="muted small">${TOPICS[t.topic] ?? t.topic} · ${dateTime(t.created_at)}</span>
-        <p class="pre">${t.text}</p>
-        ${t.reply ? html`<p class="reply pre"><b>Ответ поддержки:</b> ${t.reply}</p>` : html`<p class="muted small">Ждёт ответа</p>`}
-      </div>`)}
+    </div>
+    <div class="card links">
+      <a class="btn ghost" href="#/notifications">Уведомления</a>
+      ${desktopNotifyButton()}
+      ${me.role === 'admin' ? html`<a class="btn" href="#/admin">Админ-панель</a>` : ''}
+      <a class="btn ghost" href="#/support">Техническая поддержка</a>
+      <a class="btn ghost" href="#/privacy">Политика конфиденциальности</a>
+      <button type="button" class="btn ghost danger" data-logout>Выйти</button>
     </div>
   </div>`);
   $('[data-me]', root).onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     const u = await attempt(() => api('/me', { method: 'PATCH', body: { name: f.name, city: f.city || null } }));
-    if (u) { session.user = { ...session.user, ...u }; $('.avatar').textContent = initial(u.name); toast('Сохранено'); }
+    if (u) { session.user = { ...session.user, ...u }; $('.top .avatar').textContent = initial(u.name); profile(root); toast('Сохранено'); }
   };
   $('[data-logout]', root).onclick = signOut;
-  $('[data-support]', root).onsubmit = async (e) => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
-    if (await attempt(() => api('/support', { body: { topic: f.topic, text: f.text, ad_id: adId ? Number(adId) : undefined } }))) {
-      toast('Обращение отправлено');
-      history.replaceState(null, '', '#/profile');
-      profile(root, _id, new URLSearchParams());
-    }
-  };
+  bindNotifyButton(root);
 }
 
-export const pages = { ads, map: mapPage, ad: adPage, new: newAd, mine, chats, notifications, profile, admin };
+// Desktop banners for new notifications (mobile shows system notifications the same way).
+const desktopNotifyButton = () => (window.Notification && Notification.permission === 'default'
+  ? html`<button type="button" class="btn ghost" data-desktop-notify>Включить уведомления на рабочем столе</button>` : '');
+function bindNotifyButton(root) {
+  const b = $('[data-desktop-notify]', root);
+  if (b) b.onclick = async () => { await Notification.requestPermission(); b.remove(); };
+}
+
+export const pages = {
+  ads, map: mapPage, ad: adPage, new: newAd, mine, chats, notifications, profile, admin, search: smartSearch, support, privacy,
+};
