@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeImage, textEmbeddings } from './ai.js';
 import { describeEn, extractFromText, mergeAttrs } from './attrs.js';
+import { UPLOADS } from './common.js';
 import { db } from './db.js';
 import { hashPassword } from './security.js';
 
@@ -17,7 +18,6 @@ const DEMO_ADMIN = { name: 'Администратор (демо)', phone: '+770
 
 const H = 3600e3, D = 24 * H;
 const PHOTOS = fileURLToPath(new URL('../demo-photos', import.meta.url));
-const UPLOADS = fileURLToPath(new URL('../uploads', import.meta.url));
 
 const DEMO = [
   {

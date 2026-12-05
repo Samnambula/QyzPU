@@ -84,3 +84,13 @@ export function describeEn(a) {
 export function stem(w) {
   return w.length > 5 ? w.slice(0, w.length > 7 ? -2 : -1) : w;
 }
+
+/** Only known attribute keys and values are stored (used by the ads routes before saving). */
+export function validAttrs(a = {}) {
+  const out = {};
+  if (['cat', 'dog', 'bird', 'rabbit'].includes(a.species)) out.species = a.species;
+  if (Array.isArray(a.colors)) out.colors = a.colors.filter((c) => typeof c === 'string').slice(0, 4);
+  if ([0, 0.5, 1, 1.5, 2].includes(a.size)) out.size = a.size;
+  if (['long', 'short'].includes(a.fur)) out.fur = a.fur;
+  return out;
+}

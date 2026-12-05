@@ -33,13 +33,25 @@ export function photoForm(uri: string | null, fields: Record<string, string | nu
 }
 
 export type Category = 'lost' | 'found' | 'adopt_wish' | 'rehome';
-export type Attrs = { species?: string; colors?: string[]; size?: number; fur?: string };
+// Field lists and allowed values: docs/team/CONTRACT.md §2.
+export type Attrs = {
+  species?: string; colors?: string[]; size?: number; fur?: string;
+  age?: 'young' | 'adult'; breed?: string; marks?: string[];
+};
 export type Ad = {
   id: number; user_id: number; category: Category; title: string; description: string; phone: string;
   reward: number | null; lost_at: number | null; lat: number | null; lng: number | null; address: string | null;
   photo: string | null; attrs: Attrs; status: 'active' | 'closed'; created_at: number;
+  district?: string | null; source?: string; source_url?: string | null;
 };
 export type Reason = { ok: boolean; text: string };
-export type Match = { id: number; score: number; reasons: Reason[]; status: string; other: Ad };
+export type Signal = {
+  key: 'photo' | 'color' | 'size' | 'fur' | 'place' | 'time' | 'breed' | 'age' | 'marks';
+  value: number; weight: number; ok: boolean; text: string;
+};
+export type Match = {
+  id: number; ad_id: number; other_id: number; score: number; reasons: Reason[]; status: string; created_at: number;
+  other: Ad; signals?: Signal[]; mine?: Ad; side?: 'seeker' | 'finder';
+};
 export type User = { id: number; name: string; phone: string; email: string | null; city: string | null; role: 'user' | 'admin' };
 export type Notification = { id: number; text: string; ad_id: number | null; match_id: number | null; chat_id: number | null; support_id: number | null; read: number; created_at: number };

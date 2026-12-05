@@ -36,6 +36,8 @@ function Root() {
         <Stack.Screen name="notifications" options={{ title: 'Уведомления' }} />
         <Stack.Screen name="support" options={{ title: 'Техническая поддержка' }} />
         <Stack.Screen name="admin" options={{ title: 'Админ-панель' }} />
+        <Stack.Screen name="matches" options={{ title: 'Совпадения' }} />
+        <Stack.Screen name="import" options={{ title: 'Добавить с другой площадки' }} />
       </Stack.Protected>
       {/* First launch: safety notice + privacy/cookie consent, then SMS login. */}
       <Stack.Protected guard={!user && !consented} redirectTo={home}>

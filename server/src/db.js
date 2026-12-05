@@ -61,6 +61,15 @@ for (const [col, type] of Object.entries(USER_COLUMNS)) { // constants from this
   if (!userCols.includes(col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} ${type}`);
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL');
+// Contract fields (docs/team/CONTRACT.md §2): district and source of an ad, structured match explanations.
+const NEW_COLUMNS = {
+  ads: { district: 'TEXT', source: "TEXT NOT NULL DEFAULT 'lapka'", source_url: 'TEXT' },
+  matches: { signals: 'TEXT', decided_at: 'INTEGER' },
+};
+for (const [t, defs] of Object.entries(NEW_COLUMNS)) { // constants from this file, never user input
+  const have = cols(t);
+  for (const [col, type] of Object.entries(defs)) if (!have.includes(col)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${col} ${type}`);
+}
 if (!cols('notifications').includes('support_id')) db.exec('ALTER TABLE notifications ADD COLUMN support_id INTEGER');
 
 // Support requests: users write from the profile or from an ad; staff answer through /admin (see index.js).

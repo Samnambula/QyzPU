@@ -219,8 +219,8 @@ test('SQL is only built from constants: user input always goes through ? paramet
   // The only ${…} allowed inside SQL text: table/column names and WHERE pieces written in the code itself.
   const ALLOWED = new Set(['t', 'col', 'type', "where.join(' AND ')"]);
   const dir = new URL('../src/', import.meta.url);
-  for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) {
-    const src = readFileSync(new URL(f, dir), 'utf8');
+  for (const f of readdirSync(dir, { recursive: true }).filter((n) => n.endsWith('.js'))) {
+    const src = readFileSync(new URL(f.replaceAll('\\', '/'), dir), 'utf8');
     for (const [, sql] of src.matchAll(/(?:prepare|exec)\(`([^`]*)`/g)) {
       for (const [, expr] of sql.matchAll(/\$\{([^}]*)\}/g)) assert.ok(ALLOWED.has(expr), `${f}: SQL interpolates \${${expr}}`);
     }

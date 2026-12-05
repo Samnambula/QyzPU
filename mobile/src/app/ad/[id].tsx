@@ -6,7 +6,8 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View } 
 import { CategoryBadge } from '@/components/AdCard';
 import { formatDateTime } from '@/components/DateTimeField';
 import { MapView } from '@/components/MapView';
-import { MatchCard, openChat } from '@/components/MatchCard';
+import { AdMatches } from '@/components/AdMatches';
+import { openChat } from '@/components/MatchCard';
 import { Ad, api, Match, photoUrl } from '@/lib/api';
 import { shareFlyer } from '@/lib/flyer';
 import { attrsText, C, CATEGORY, money, s } from '@/lib/ui';
@@ -25,11 +26,6 @@ export default function AdScreen() {
     setBusy(true);
     try { await fn(); } catch (e: any) { Alert.alert('Ошибка', e.message); } finally { setBusy(false); }
   };
-  const decide = (m: Match, status: 'rejected' | 'confirmed') => act(async () => {
-    const r = await api<{ chat_id?: number }>(`/matches/${m.id}`, { body: { status } });
-    if (r.chat_id) openChat(r.chat_id);
-    load();
-  });
 
   if (!ad) return <ActivityIndicator style={{ marginTop: 48 }} color={C.primary} />;
   const adoption = ad.category === 'adopt_wish';
@@ -97,19 +93,7 @@ export default function AdScreen() {
           <Text style={[s.muted, { textDecorationLine: 'underline' }]}>{ad.own ? 'Проблема с объявлением? Напишите в поддержку' : 'Пожаловаться или написать в поддержку'}</Text>
         </Pressable>
 
-        {ad.own && (ad.category === 'lost' || adoption) && (
-          <View style={{ marginTop: 16, gap: 16 }}>
-            <Text style={s.h2}>{adoption ? 'Подходящие питомцы' : 'Похожие найденные животные'}</Text>
-            {ad.matches.length === 0 && (
-              <Text style={s.muted}>{adoption ? 'Пока никого похожего. Пришлём уведомление, когда появится.' : 'Пока совпадений нет. Как только кто-то опубликует похожее животное, придёт уведомление.'}</Text>
-            )}
-            {ad.matches.map((m) => (
-              <MatchCard key={m.id} ad={m.other} score={m.score} reasons={m.reasons}
-                rejectLabel={adoption ? 'Не подходит' : 'Не мой'} acceptLabel={adoption ? 'Хочу его' : 'Это мой!'}
-                onReject={() => decide(m, 'rejected')} onAccept={() => decide(m, 'confirmed')} />
-            ))}
-          </View>
-        )}
+        <AdMatches ad={ad} onChanged={load} />
       </View>
     </ScrollView>
   );
