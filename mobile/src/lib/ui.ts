@@ -13,18 +13,42 @@ export const CATEGORY: Record<Category, { label: string; short: string; color: s
   adopt_wish: { label: 'Хочу приютить', short: 'Хочу приютить', color: '#9C36B5', icon: 'heart' },
 };
 
-// Must mirror server/src/attrs.js keys.
+// Must mirror server/src/attrs.js keys (docs/team/CONTRACT.md §2.1).
 export const ATTR = {
   species: { cat: 'Кошка', dog: 'Собака', bird: 'Птица', rabbit: 'Грызун' } as Record<string, string>,
   size: { 0: 'Маленький', 0.5: 'Небольшой', 1: 'Средний', 1.5: 'Крупноватый', 2: 'Крупный' } as Record<string, string>,
   colors: { black: 'Чёрный', white: 'Белый', gray: 'Серый', ginger: 'Рыжий', brown: 'Коричневый', cream: 'Бежевый', tricolor: 'Трёхцветный', tabby: 'Полосатый' } as Record<string, string>,
   fur: { short: 'Короткая шерсть', long: 'Длинная шерсть' } as Record<string, string>,
+  age: { young: 'Малыш (котёнок, щенок)', adult: 'Взрослый' } as Record<string, string>,
+  breed: {
+    husky: 'Хаски', shepherd: 'Овчарка', labrador: 'Лабрадор', corgi: 'Корги', spitz: 'Шпиц', pug: 'Мопс', poodle: 'Пудель',
+    dachshund: 'Такса', yorkie: 'Йоркширский терьер', alabai: 'Алабай', british: 'Британская', scottish: 'Шотландская',
+    siamese: 'Сиамская', persian: 'Персидская', sphynx: 'Сфинкс', maine_coon: 'Мейн-кун', mixed: 'Беспородный',
+  } as Record<string, string>,
+  marks: {
+    collar: 'Ошейник', harness: 'Шлейка', tag: 'Жетон / адресник', chip: 'Чип / клеймо', heterochromia: 'Разные глаза',
+    white_chest: 'Белая грудка', white_paws: 'Белые лапки', spot: 'Заметное пятно', short_tail: 'Короткий хвост', limp: 'Хромает',
+  } as Record<string, string>,
 };
 
-export function attrsText(a: { species?: string; colors?: string[]; size?: number; fur?: string }) {
-  return [a.species && ATTR.species[a.species], a.size != null && ATTR.size[a.size]?.toLowerCase(),
-    a.colors?.map((c) => ATTR.colors[c]?.toLowerCase()).join(', '), a.fur && ATTR.fur[a.fur]?.toLowerCase()]
-    .filter(Boolean).join(' · ');
+/** Breeds offered for each species (contract §2.1); "mixed" is added for any species with breeds. */
+export const BREEDS_BY_SPECIES: Record<string, string[]> = {
+  dog: ['husky', 'shepherd', 'labrador', 'corgi', 'spitz', 'pug', 'poodle', 'dachshund', 'yorkie', 'alabai'],
+  cat: ['british', 'scottish', 'siamese', 'persian', 'sphynx', 'maine_coon'],
+};
+
+/** One short line for cards: species · breed · size · colours · fur · up to two marks. */
+export function attrsText(a: { species?: string; colors?: string[]; size?: number; fur?: string; age?: string; breed?: string; marks?: string[] }) {
+  const lower = (t?: string) => t?.toLowerCase();
+  return [
+    a.species && ATTR.species[a.species],
+    a.breed && a.breed !== 'mixed' && lower(ATTR.breed[a.breed]),
+    a.age === 'young' && 'малыш',
+    a.size != null && lower(ATTR.size[a.size]),
+    a.colors?.map((c) => lower(ATTR.colors[c])).join(', '),
+    a.fur && lower(ATTR.fur[a.fur]),
+    a.marks?.slice(0, 2).map((m) => lower(ATTR.marks[m])).join(', '),
+  ].filter(Boolean).join(' · ');
 }
 
 export function ago(ts: number | null) {
