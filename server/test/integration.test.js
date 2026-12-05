@@ -12,6 +12,7 @@ test('integration: demo pair seen from both sides, external posts, import, conta
   const { default: app, runMatching } = await import('../src/index.js');
   const { db } = await import('../src/db.js');
   const { seedDemo, DEMO_PASSWORD } = await import('../src/seed.js');
+  const { NOTIFY_THRESHOLD } = await import('../src/match.js');
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const call = async (path, body, token, method = body ? 'POST' : 'GET') => {
@@ -31,6 +32,13 @@ test('integration: demo pair seen from both sides, external posts, import, conta
     assert.equal(pair.side, 'seeker');
     assert.ok(pair.signals.length && pair.signals.every((s) => SIGNAL_KEYS.includes(s.key) && s.value >= 0 && s.value <= 1), JSON.stringify(pair.signals));
     assert.ok(pair.reasons.length);
+    // round 3 (David): a photo on one side only is neutral, so the found dog with a photo isn't below posts without one,
+    // and those posts still notify (checked only when CLIP is there: without it no ad has a photo signal)
+    if (pair.signals.some((s) => s.key === 'photo')) {
+      for (const m of rex.matches.filter((x) => !x.other.photo)) {
+        assert.ok(pair.score >= m.score && m.score >= NOTIFY_THRESHOLD, `${m.other.title}: ${m.score}, with photo ${pair.score}`);
+      }
+    }
     const found = (await call(`/ads/${pair.other.id}`, null, erlan)).body;
     const back = found.matches.find((m) => m.id === pair.id);
     assert.equal(back.side, 'finder');
@@ -69,6 +77,17 @@ test('integration: demo pair seen from both sides, external posts, import, conta
     const listed = (await call('/ads?source=external&district=bostandyk', null, mover)).body;
     assert.ok(listed.some((a) => a.id === saved.body.id));
     assert.ok(db.prepare('SELECT COUNT(*) n FROM matches WHERE ad_id = ? OR other_id = ?').get(saved.body.id, saved.body.id).n > 0);
+
+    // round 3 (Beka): moving the same post again finds the saved one instead of making a copy
+    const reparsed = (await call('/import/parse', { text, source_url: 'https://t.me/demo_lapka_almaty/99?utm_source=x' }, anya)).body;
+    assert.equal(reparsed.duplicate_of.id, saved.body.id);
+    const again = await call('/ads', reparsed.draft, anya);
+    assert.deepEqual([again.status, again.body.duplicate_of?.id], [409, saved.body.id]);
+
+    // round 3 (Askar): «без ошейника» is no collar, so its pairs never claim a shared collar
+    const nocollar = (await call('/ads', { category: 'lost', title: 'Пропал рыжий пёс', description: 'рыжий пёс, без ошейника', lost_at: Date.now() }, mover)).body;
+    assert.ok(!nocollar.attrs.marks?.includes('collar'), JSON.stringify(nocollar.attrs));
+    assert.ok(nocollar.matches.length && nocollar.matches.every((m) => !m.reasons.some((r) => /совпадают приметы:.*ошейник/.test(r.text))));
 
     // confirming a pair with an external ad gives the author's contact, not a chat
     const decision = (await call(`/matches/${externalPair.id}`, { status: 'confirmed' }, anya)).body;

@@ -352,6 +352,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = process.env.PORT ?? 3000;
   // Production admin: register normally, then start the server with ADMIN_EMAIL=<that address>.
   if (process.env.ADMIN_EMAIL) db.prepare("UPDATE users SET role = 'admin' WHERE email = ?").run(normEmail(process.env.ADMIN_EMAIL));
+  // Scoring rules change between versions: re-score saved pairs (runMatching keeps both sides' decisions).
+  // shortcut: compares every active seeker with every candidate on each start, move to a one-off migration if it gets slow.
+  for (const row of db.prepare("SELECT * FROM ads WHERE status = 'active' AND category IN ('lost', 'adopt_wish')").all()) runMatching(adFromRow(row));
   if (process.env.DEMO !== 'off') seedDemo(runMatching).catch((e) => console.error('Demo seed failed:', e));
   app.listen(port, '0.0.0.0', () => console.log(`API on http://0.0.0.0:${port}`));
   warmup();
