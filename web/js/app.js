@@ -11,20 +11,32 @@ export const initial = (name) => (name?.trim()[0] ?? '?').toUpperCase();
 function shell() {
   if ($('#main')) return;
   document.body.innerHTML = String(html`
-    <aside class="side">
-      <a class="logo" href="#/ads">Лапка</a>
-      <nav>${NAV.map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav>
-    </aside>
-    <div class="content">
-      <header class="top">
-        <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
-        <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
-      </header>
+    <header class="top">
+      <button class="menu" aria-controls="side" title="Меню">${icon('menu')}</button>
+      <a class="logo" href="#/ads"><img src="/logo.png" alt="">Лапка</a>
+      <span class="grow"></span>
+      <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
+      <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
+    </header>
+    <div class="layout">
+      <aside class="side" id="side"><nav>${NAV.map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav></aside>
       <main id="main"></main>
     </div>
     <a class="fab" href="#/new">${icon('plus')}Создать объявление</a>`);
   $('.avatar').textContent = initial(session.user.name);
+  setNav(localStorage.getItem('nav') !== 'closed');
+  $('.menu').onclick = () => setNav(document.body.classList.contains('nav-closed'));
   pollNotifications();
+}
+
+/** Opens or closes the left panel; the choice is remembered between visits. */
+function setNav(open) {
+  document.body.classList.toggle('nav-closed', !open);
+  $('.menu').setAttribute('aria-expanded', open);
+  $('.menu').setAttribute('aria-label', open ? 'Скрыть меню' : 'Показать меню');
+  localStorage.setItem('nav', open ? 'open' : 'closed');
+  // Leaflet sizes its maps on window resize, so tell it the page got wider/narrower after the slide.
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
 }
 
 // shortcut: polls every 15 s like the mobile app; switch both to push/WebSocket together.
@@ -126,7 +138,7 @@ function renderLogin(mode = 'login', state = {}) {
     </form>`,
   };
   document.body.innerHTML = String(html`<div class="auth"><div class="card auth-card">
-    <h1>Лапка</h1><p class="muted">Поиск потерянных животных</p>
+    <img class="auth-logo" src="/logo.png" alt="Логотип Лапки"><h1>Лапка</h1><p class="muted">Поиск потерянных животных</p>
     ${mode === 'verify' ? '' : tabs}${forms[mode]}
   </div></div>`);
 
