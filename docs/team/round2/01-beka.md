@@ -5,8 +5,8 @@
 ---
 
 ## Контекст
-Проект «Лапка» — поиск потерянных животных в Алматы. Первый круг слит в `main`, твой отчёт —
-`docs/team/results/beka.md`. Общие правила второго круга — `docs/team/round2/README.md`.
+Проект «Лапка» — поиск потерянных животных в Алматы. Первый круг слит в `main` и проинтегрирован
+(`docs/team/results/integration.md`, контракт v1.1), твой отчёт — `docs/team/results/beka.md`. Общие правила второго круга — `docs/team/round2/README.md`.
 
 ## Что сделать
 
@@ -49,6 +49,7 @@
 
 ## Нельзя
 - Новые ключи районов/площадок, новые npm-зависимости, скрейпинг сайтов.
+- Править `test/match.test.js` и `test/integration.test.js` — они должны остаться зелёными без правок.
 - Менять сигнатуры `districtOf`, `sourceOf`, `parseExternal`, `fillDistricts`, `deleteAd`, пропсы `AdCard`.
 
 ## Критерии готовности

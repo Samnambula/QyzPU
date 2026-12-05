@@ -6,8 +6,8 @@
 
 ## Контекст
 Проект «Лапка» — поиск потерянных животных в Алматы. Объявления с разных площадок описывают одно животное
-разными словами; система сводит их по признакам. Первый круг слит в `main`, твой отчёт —
-`docs/team/results/askar.md`. Общие правила второго круга — `docs/team/round2/README.md`.
+разными словами; система сводит их по признакам. Первый круг слит в `main` и проинтегрирован
+(`docs/team/results/integration.md`, контракт v1.1), твой отчёт — `docs/team/results/askar.md`. Общие правила второго круга — `docs/team/round2/README.md`.
 
 При объединении проверили твой `extractFromText` на постах из демо-набора Беки (`server/demo-external.json`,
 он написан «как люди пишут на OLX/Telegram/Instagram/WhatsApp»). Результат на `main` сейчас:
@@ -50,7 +50,7 @@
 ## Нельзя
 - Новые ключи признаков и значения вне контракта §2.1.
 - Менять сигнатуры `extractFromText`, `validAttrs`, `mergeAttrs`, `words`, `stem`.
-- Ломать `test/match.test.js`, `test/matching.test.js`, `test/catalog.test.js`: в них проверяются точные
+- Ломать `test/match.test.js`, `test/matching.test.js`, `test/catalog.test.js`, `test/integration.test.js`: в них проверяются точные
   результаты `extractFromText` и поиска — если твоя правка их меняет, разберись, кто прав, и напиши в отчёте.
 
 ## Критерии готовности
