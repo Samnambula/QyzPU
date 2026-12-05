@@ -1,9 +1,12 @@
-import { ago, api, ATTR, attrsText, CATEGORY, dateTime, money, noteLink, photoUrl } from './api.js';
+import {
+  ago, api, ATTR, attrsText, CATEGORY, dateTime, DISTRICT, districtShort, isExternal, money, noteLink, photoUrl, PLATFORMS, safeUrl, SOURCE,
+} from './api.js';
 import { initial, session, signOut } from './app.js';
 import {
-  $, $$, adCard, adMarkers, ALMATY, attempt, attrEditor, badge, bindChips, bindDecisions, chips, chipValue, here, html, icon, makeMap,
-  matchCard, readAttrs, render, toast,
+  $, $$, adCard, adMarkers, ALMATY, attempt, badge, bindChips, bindDecisions, chips, chipValue, here, html, icon, makeMap,
+  matchCard, mountAttrs, readAttrs, recognitionSummary, render, sourceBadge, toast,
 } from './ui.js';
+import { importPage } from './import.js';
 
 import { admin } from './admin.js';
 import { printFlyer, privacy, smartSearch, support } from './more.js';
@@ -12,10 +15,15 @@ const CATS = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.l
 
 // --- feed --------------------------------------------------------------------
 // Kept between visits so «назад» from an ad returns to the same search.
-const feed = { q: '', category: 'all', species: undefined, size: undefined, colors: [], fur: undefined, reward: false, period: 'all', sort: 'new', radius: 0 };
+const DEFAULT_FEED = {
+  category: 'all', district: undefined, source: 'all', species: undefined, size: undefined, colors: [], fur: undefined,
+  reward: false, period: 'all', sort: 'new', radius: 0,
+};
+const feed = { q: '', ...DEFAULT_FEED, colors: [] };
 let myPos = null, filtersOpen = false;
-const DEFAULT_FEED = { category: 'all', species: undefined, size: undefined, colors: [], fur: undefined, reward: false, period: 'all', sort: 'new', radius: 0 };
 const activeCount = () => Object.entries(DEFAULT_FEED).filter(([k, v]) => (Array.isArray(v) ? feed[k].length : feed[k] !== v)).length;
+// «Площадка» filter: as mobile FilterSheet (server: source=<key> or source=external).
+const SOURCES = { all: 'Все', lapka: 'Лапка', external: 'С других площадок', ...PLATFORMS };
 
 async function ads(root) {
   render(root, html`<div class="feed">
@@ -23,10 +31,13 @@ async function ads(root) {
       <label class="search">${icon('search')}<input type="search" name="q" placeholder="Рыжий кот с белой грудкой" value="${feed.q}" aria-label="Поиск"></label>
       <a class="btn ghost" href="#/search" title="Найти похожих по фото и описанию">Поиск по фото</a>
       <button class="btn ghost${filtersOpen ? ' on' : ''}" data-toggle aria-expanded="${filtersOpen}">${icon('filter')}Фильтры<b class="count" data-active hidden></b></button>
+      <a class="btn outline" href="#/import" title="Перенести пост с OLX, Telegram, Instagram или WhatsApp">${icon('plus')}Добавить с другой площадки</a>
     </div>
     <div class="filters card" ${filtersOpen ? '' : 'hidden'}>
       <div class="filter-grid">
         <div><label class="label">Категория</label>${chips('category', { all: 'Все', ...CATS }, feed.category)}</div>
+        <div><label class="label">Район</label>${chips('district', districtShort, feed.district)}</div>
+        <div><label class="label">Площадка</label>${chips('source', SOURCES, feed.source)}</div>
         <div><label class="label">Вид</label>${chips('species', ATTR.species, feed.species)}</div>
         <div><label class="label">Размер</label>${chips('size', ATTR.size, feed.size)}</div>
         <div><label class="label">Окрас</label>${chips('colors', ATTR.colors, feed.colors, true)}</div>
@@ -55,7 +66,10 @@ async function ads(root) {
   const read = () => {
     feed.q = $('[name=q]', root).value.trim();
     feed.category = chipValue(box, 'category') ?? 'all';
-    Object.assign(feed, readAttrs(box));
+    feed.district = chipValue(box, 'district');
+    feed.source = chipValue(box, 'source') ?? 'all';
+    const { species, size, colors, fur } = readAttrs(box);
+    Object.assign(feed, { species, size, colors, fur });
     feed.colors ??= [];
     feed.period = $('[name=period]', box).value;
     feed.radius = Number($('[name=radius]', box).value);
@@ -69,6 +83,8 @@ async function ads(root) {
     read();
     const p = {};
     if (feed.category !== 'all') p.category = feed.category;
+    if (feed.district) p.district = feed.district;
+    if (feed.source !== 'all') p.source = feed.source;
     if (feed.q) p.q = feed.q;
     if (feed.species) p.species = feed.species;
     if (feed.size != null) p.size = feed.size;
@@ -102,17 +118,19 @@ async function ads(root) {
 // --- map ---------------------------------------------------------------------
 // Where animals were last seen (same filters as mobile map tab; «хочу приютить» has no place).
 const MAP_FILTERS = { all: 'Все', lost: 'Потерялись', found: 'Найдены', rehome: 'Ищут дом' };
+const MAP_SOURCES = { all: 'Все площадки', lapka: 'Лапка', external: 'С других площадок' };
 
 async function mapPage(root) {
   render(root, html`<div class="map-page">
-    <div class="row map-bar">${chips('category', MAP_FILTERS, 'all')}<span class="muted small">Точки — где питомца видели в последний раз. Нажмите, чтобы открыть объявление.</span></div>
+    <div class="row map-bar">${chips('category', MAP_FILTERS, 'all')}${chips('src', MAP_SOURCES, 'all')}<span class="muted small">Точки — где питомца видели в последний раз. Нажмите, чтобы открыть объявление.</span></div>
     <div class="map-full"></div>
   </div>`);
   const m = makeMap($('.map-full', root), { onMarker: (id) => { location.hash = `#/ad/${id}`; } });
   const all = await attempt(() => api('/ads')) ?? [];
   const draw = () => {
-    const c = chipValue(root, 'category') ?? 'all';
-    m.setMarkers(adMarkers(all.filter((a) => a.category !== 'adopt_wish' && (c === 'all' || a.category === c))));
+    const c = chipValue(root, 'category') ?? 'all', src = chipValue(root, 'src') ?? 'all';
+    m.setMarkers(adMarkers(all.filter((a) => a.category !== 'adopt_wish' && (c === 'all' || a.category === c)
+      && (src === 'all' || (src === 'external') === isExternal(a)))));
   };
   bindChips(root, draw);
   draw();
@@ -137,6 +155,9 @@ async function adPage(root, id) {
   const ad = await api(`/ads/${id}`);
   const attrs = attrsText(ad.attrs);
   const hasPlace = ad.lat != null && ad.lng != null;
+  const external = isExternal(ad);
+  const original = safeUrl(ad.source_url);
+  const when = ad.lost_at ? `${ad.category === 'lost' ? 'Потерялся' : ad.category === 'found' ? 'Найден' : ''} ${dateTime(ad.lost_at)}` : `Опубликовано ${dateTime(ad.created_at)}`;
   render(root, html`<div class="ad-page">
     <a class="muted" href="javascript:history.back()">← Назад</a>
     <div class="ad-layout">
@@ -145,18 +166,25 @@ async function adPage(root, id) {
         ${hasPlace ? html`<div class="ad-map"></div>` : ''}
       </div>
       <div class="ad-info card">
-        <div class="row">${badge(ad.category)}${ad.status === 'closed' ? html`<span class="muted">Объявление закрыто</span>` : ''}</div>
+        <div class="row wrap">${badge(ad.category)}${external ? sourceBadge(ad.source) : ''}${ad.status === 'closed' ? html`<span class="muted">Объявление закрыто</span>` : ''}</div>
         <h1>${ad.title}</h1>
+        <div class="ad-facts">
+          ${ad.district ? html`<b>${DISTRICT[ad.district]?.name ?? ad.district}</b>` : ''}
+          <b>${when.trim()}</b>
+        </div>
+        ${external ? html`<div class="moved">
+          <b>Перенесено с ${SOURCE[ad.source]?.name ?? SOURCE.other.name}</b>
+          <span class="muted small">Автор этого объявления не пользуется Лапкой: свяжитесь с ним по телефону или в исходном посте.</span>
+          ${original ? html`<a class="btn ghost" href="${original}" target="_blank" rel="noopener noreferrer">Открыть оригинал</a>` : ''}
+        </div>` : ''}
         ${ad.reward ? html`<div class="reward big">Награда ${money(ad.reward)}</div>` : ''}
         ${attrs ? html`<b>${attrs}</b>` : ''}
         ${ad.description ? html`<p class="pre">${ad.description}</p>` : ''}
-        ${ad.lost_at ? html`<p class="muted">${ad.category === 'lost' ? 'Потерялся' : 'Найден'}: ${dateTime(ad.lost_at)}</p>` : ''}
         ${ad.address ? html`<p class="muted">Адрес: ${ad.address}</p>` : ''}
-        <p class="muted small">Опубликовано ${ago(ad.created_at)}</p>
+        ${ad.lost_at ? html`<p class="muted small">Опубликовано ${ago(ad.created_at)}</p>` : ''}
         <div class="actions">
-          <a class="btn ghost" href="tel:${ad.phone}">${ad.phone}</a>
-          ${ad.source_url ? html`<a class="btn ghost" href="${/^https?:\/\//.test(ad.source_url) ? ad.source_url : '#'}" target="_blank" rel="noopener noreferrer">Открыть исходное объявление</a>` : ''}
-          ${!ad.own && (!ad.source || ad.source === 'lapka') ? html`<button class="btn" data-chat>Написать</button>` : ''}
+          ${ad.phone ? html`<a class="btn ghost" href="tel:${ad.phone}">${ad.phone}</a>` : ''}
+          ${!ad.own && !external ? html`<button class="btn" data-chat>Написать</button>` : ''}
           ${ad.own ? html`
             <a class="btn ghost" href="#/new?id=${ad.id}">Редактировать</a>
             <button class="btn ghost" data-status>${ad.status === 'active' ? (ad.category === 'lost' ? 'Питомец нашёлся — закрыть' : 'Закрыть объявление') : 'Открыть снова'}</button>
@@ -213,14 +241,14 @@ async function newAd(root, _id, query) {
       <h1>${id ? 'Редактирование' : 'Новое объявление'}</h1>
       <div class="two">
         <div>
-          <label class="label">Что случилось</label>${chips('category', CATS, st.category)}
+          <div class="cat-pick"><label class="label">Что случилось</label>${chips('category', CATS, st.category)}</div>
           <label class="label">Название</label><input name="title" maxlength="120" value="${st.title}" placeholder="${PLACEHOLDER[st.category]}" required>
           <label class="label">${st.category === 'adopt_wish' ? 'Какого питомца вы ищете' : 'Описание животного'}</label>
           <textarea name="description" maxlength="3000" rows="5" placeholder="Окрас, размер, порода, приметы, ошейник, характер…">${st.description}</textarea>
           <div class="card attrs">
             <div class="row"><b class="grow">Признаки</b><button type="button" class="link" data-analyze>Распознать</button></div>
-            <p class="muted small" data-recognized>${st.recognized ? `Распознали: ${st.recognized}. Проверьте и поправьте, если нужно.` : 'Нажмите «Распознать» — признаки определятся по фото и тексту.'}</p>
-            ${attrEditor(st.attrs)}
+            ${st.recognized ? recognitionSummary(st.recognized, st.hints) : html`<p class="muted small">Нажмите «Распознать» — признаки определятся по фото и тексту.</p>`}
+            <div class="attrs-box"></div>
           </div>
           ${withTime ? html`<label class="label">${st.category === 'lost' ? 'Дата и время, когда потерялся' : 'Дата и время, когда нашли'}</label>
             <input type="datetime-local" name="lost_at" value="${localInput(st.lost_at)}" max="${localInput(Date.now())}">` : ''}
@@ -241,16 +269,17 @@ async function newAd(root, _id, query) {
     </form>`);
 
     const form = $('form', root);
+    const attrsUi = mountAttrs($('.attrs-box', form), st.attrs, st.hints);
     const sync = () => {
       const f = new FormData(form);
       for (const k of ['title', 'description', 'phone', 'reward', 'address']) if (f.has(k)) st[k] = f.get(k);
       if (f.get('lost_at')) st.lost_at = new Date(f.get('lost_at')).getTime();
-      st.attrs = readAttrs(form, st.attrs);
+      st.attrs = attrsUi.get(); // keeps fields not on screen, so an edit never loses age/breed/marks
     };
-    bindChips(form, (name) => {
-      if (name !== 'category') return;
+    const catBox = $('.cat-pick', form);
+    bindChips(catBox, () => {
       sync();
-      st.category = chipValue(form, 'category') ?? st.category;
+      st.category = chipValue(catBox, 'category') ?? st.category;
       draw();
     });
 
@@ -269,6 +298,7 @@ async function newAd(root, _id, query) {
       const fd = new FormData();
       if (file) fd.append('photo', file);
       fd.append('text', `${st.title} ${st.description}`);
+      fd.append('category', st.category); // the suggested title depends on it
       const btn = $('[data-analyze]', form);
       btn.textContent = 'Распознаём…';
       const r = await attempt(() => api('/analyze', { form: fd }));
@@ -276,7 +306,9 @@ async function newAd(root, _id, query) {
         if (r.photo) st.photo = r.photo;
         // Keep what the user already chose by hand; fill in the rest.
         st.attrs = { ...r.attrs, ...Object.fromEntries(Object.entries(st.attrs).filter(([, v]) => v != null && (!Array.isArray(v) || v.length))) };
-        st.recognized = attrsText(r.attrs) || 'ничего не распознано — отметьте признаки вручную';
+        st.recognized = r.attrs;
+        st.hints = { confidence: r.confidence, sources: r.sources };
+        if (r.title_suggestion && !st.title.trim()) st.title = r.title_suggestion; // only fill an empty title
       }
       draw();
     };
@@ -454,5 +486,5 @@ function bindNotifyButton(root) {
 }
 
 export const pages = {
-  ads, map: mapPage, ad: adPage, new: newAd, mine, chats, notifications, profile, admin, search: smartSearch, support, privacy,
+  ads, map: mapPage, ad: adPage, new: newAd, mine, chats, notifications, profile, admin, search: smartSearch, support, privacy, import: importPage,
 };
