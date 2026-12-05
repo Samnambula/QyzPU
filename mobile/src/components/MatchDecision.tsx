@@ -5,9 +5,6 @@ import { openChat } from './MatchCard';
 
 type Contact = { phone: string; source: string; source_url: string | null };
 
-// Round 2: each side decides for itself. `other_status` goes into Match in lib/api.ts with contract v1.2 (integrator).
-export type SidedMatch = Match & { other_status?: 'new' | 'confirmed' | 'rejected' };
-
 /** What the other side's «yes» means to the viewer, by the viewer's own ad. */
 const OTHER_CONFIRMED: Record<Category, string> = {
   lost: 'Нашедший считает, что это ваш питомец',
@@ -15,7 +12,7 @@ const OTHER_CONFIRMED: Record<Category, string> = {
   adopt_wish: 'Хозяин питомца готов отдать его вам',
   rehome: 'Этот человек хочет приютить вашего питомца',
 };
-export const otherSideNote = (m: SidedMatch, myCategory: Category) => (m.other_status === 'confirmed' ? OTHER_CONFIRMED[myCategory] : undefined);
+export const otherSideNote = (m: Match, myCategory: Category) => (m.other_status === 'confirmed' ? OTHER_CONFIRMED[myCategory] : undefined);
 
 /** Both ads of the pair are the viewer's: their own ad and a post they imported. */
 export const bothMine = (m: Match, myUserId?: number) => myUserId != null && m.other?.user_id === myUserId;
