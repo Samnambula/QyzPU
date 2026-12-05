@@ -82,10 +82,13 @@ main { flex: 1; min-width: 0; overflow-y: auto; padding: 24px 32px 96px; }
 .search input { border: 0; outline: none; padding: 12px 0; background: none; }
 .searchbar .btn.on { border-color: var(--primary); color: var(--primary); }
 .searchbar .count { margin-left: 4px; }
-.filters { margin-bottom: 16px; }
-.filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 24px; }
-.selects { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.filters .row { margin-top: 12px; } .filters .check { margin: 0; }
+/* Filters: a left column next to the list, opened by «Фильтры»; it scrolls on its own and stays in view */
+.feed-body { display: flex; gap: 20px; align-items: flex-start; }
+.feed-list { flex: 1; min-width: 0; }
+.filters { flex: none; width: 300px; position: sticky; top: 0; max-height: calc(100vh - 64px - 40px); overflow-y: auto; }
+.filter-grid { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.selects { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.filters .row { margin-top: 12px; flex-wrap: wrap; } .filters .check { margin: 0; } .filters .row .btn { width: 100%; }
 
 main.bleed { padding: 0; overflow: hidden; display: flex; }
 .map-page { position: relative; flex: 1; min-width: 0; }
@@ -237,10 +240,9 @@ h2.flush { margin-top: 0; }
   .toast { left: 12px; right: 12px; transform: none; bottom: 84px; text-align: center; }
 
   /* Feed: search on its own row, two cards per row */
-  .searchbar { flex-wrap: wrap; } .search { flex-basis: 100%; }
+  .searchbar { flex-wrap: wrap; } .search { flex-basis: 100%; order: -1; } /* search on top, «Фильтры» left in the row below */
   .searchbar .btn { flex: 1; padding: 10px; } .searchbar .btn.outline { flex-basis: 100%; }
-  .filter-grid { grid-template-columns: 1fr; }
-  .filters .row { flex-wrap: wrap; } .filters .row .btn { width: 100%; }
+  .feed-body { flex-direction: column; gap: 12px; } .filters { width: 100%; position: static; max-height: none; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .grid.wide, .stats { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }

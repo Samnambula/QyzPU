@@ -28,12 +28,13 @@ const SOURCES = { all: 'Все', lapka: 'Лапка', external: 'С других
 async function ads(root) {
   render(root, html`<div class="feed">
     <div class="searchbar">
+      <button class="btn ghost${filtersOpen ? ' on' : ''}" data-toggle aria-expanded="${filtersOpen}" aria-controls="feed-filters">${icon('filter')}Фильтры<b class="count" data-active hidden></b></button>
       <label class="search">${icon('search')}<input type="search" name="q" placeholder="Рыжий кот с белой грудкой" value="${feed.q}" aria-label="Поиск"></label>
       <a class="btn ghost" href="#/search" title="Найти похожих по фото и описанию">Поиск по фото</a>
-      <button class="btn ghost${filtersOpen ? ' on' : ''}" data-toggle aria-expanded="${filtersOpen}">${icon('filter')}Фильтры<b class="count" data-active hidden></b></button>
       <a class="btn outline" href="#/import" title="Перенести пост с OLX, Telegram, Instagram или WhatsApp">${icon('plus')}Добавить с другой площадки</a>
     </div>
-    <div class="filters card" ${filtersOpen ? '' : 'hidden'}>
+    <div class="feed-body">
+    <aside class="filters card" id="feed-filters" aria-label="Фильтры" ${filtersOpen ? '' : 'hidden'}>
       <div class="filter-grid">
         <div><label class="label">Категория</label>${chips('category', { all: 'Все', ...CATS }, feed.category)}</div>
         <div><label class="label">Район</label>${chips('district', districtShort, feed.district)}</div>
@@ -52,8 +53,9 @@ async function ads(root) {
         <label class="check grow"><input type="checkbox" name="reward" ${feed.reward ? 'checked' : ''}> Только с наградой</label>
         <button class="btn ghost" data-reset>Сбросить фильтры</button>
       </div>
+    </aside>
+    <section class="feed-list"><div class="muted small" data-count></div><div class="grid rows" data-list></div></section>
     </div>
-    <div class="muted small" data-count></div><div class="grid rows" data-list></div>
   </div>`);
 
   const box = $('.filters', root);
