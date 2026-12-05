@@ -174,8 +174,13 @@ app.post('/api/auth/verify', authLimit, (req, res) => {
   startSession(user, res);
 });
 
+// Guests (no token at all) may read the catalog: the list, one ad and its «Похожие». Everything else needs sign-in.
+const PUBLIC_READ = /^\/ads(\/\d+(\/similar)?)?$/;
+const GUEST = { id: 0, name: 'Гость', role: 'guest' };
+
 function auth(req, _res, next) {
   const token = req.headers.authorization?.replace(/^Bearer /, '');
+  if (!token && req.method === 'GET' && PUBLIC_READ.test(req.path)) { req.user = GUEST; return next(); }
   const s = token && db.prepare('SELECT * FROM sessions WHERE token_hash = ?').get(hmac(token));
   if (!s || s.expires_at < now()) throw new HttpError(401, 'Нужно войти');
   req.user = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id);
@@ -184,7 +189,7 @@ function auth(req, _res, next) {
   next();
 }
 app.use('/api', auth);
-app.use('/api', rateLimit({ windowMs: 60e3, max: 300, key: (req) => req.user.id }));
+app.use('/api', rateLimit({ windowMs: 60e3, max: 300, key: (req) => req.user.id || `ip:${req.ip}` })); // guests: per IP, not one shared counter
 app.use('/api', recognitionRouter, adsRouter, matchesRouter);
 
 app.post('/api/auth/logout', (req, res) => {

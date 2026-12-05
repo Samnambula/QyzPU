@@ -78,6 +78,16 @@ test('API: finder sees and confirms the pair; external ads give a contact instea
     assert.equal(res.chat_id, undefined);
     assert.deepEqual(res.contact, { phone: '+77770000000', source: 'olx', source_url: 'https://olx.kz/1' });
 
+    // guests (no token) read the catalog; their view of an ad has no owner data; anything else still needs sign-in
+    const guest = (path, init) => fetch(base + path, init);
+    assert.equal((await guest('/ads')).status, 200);
+    assert.equal((await guest(`/ads/${lostAd.id}/similar`)).status, 200);
+    const seen = await (await guest(`/ads/${lostAd.id}`)).json();
+    assert.deepEqual([seen.id, seen.own, seen.matches], [lostAd.id, false, []]);
+    for (const p of ['/me', '/matches', '/chats', '/notifications']) assert.equal((await guest(p)).status, 401, p);
+    assert.equal((await guest('/ads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+    assert.equal((await guest('/ads', { headers: { authorization: 'Bearer wrong' } })).status, 401); // a bad token is not a guest
+
     // reject hides the pair for the side that rejected, «Вернуть» brings it back
     await call(`/matches/${ext.id}`, { status: 'rejected' }, a.token);
     assert.equal((await call('/matches?status=rejected', null, a.token)).body.length, 1);
