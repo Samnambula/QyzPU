@@ -3,12 +3,13 @@ import { Image } from 'expo-image';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
-import { CategoryBadge } from '@/components/AdCard';
+import { CategoryBadge, SourceBadge } from '@/components/AdCard';
 import { formatDateTime } from '@/components/DateTimeField';
 import { MapView } from '@/components/MapView';
 import { AdMatches } from '@/components/AdMatches';
 import { openChat } from '@/components/MatchCard';
 import { Ad, api, Match, photoUrl } from '@/lib/api';
+import { DISTRICT, isExternal, SOURCE } from '@/lib/catalog';
 import { shareFlyer } from '@/lib/flyer';
 import { attrsText, C, CATEGORY, money, s } from '@/lib/ui';
 
@@ -29,6 +30,8 @@ export default function AdScreen() {
 
   if (!ad) return <ActivityIndicator style={{ marginTop: 48 }} color={C.primary} />;
   const adoption = ad.category === 'adopt_wish';
+  const external = isExternal(ad);
+  const when = ad.lost_at ?? ad.created_at;
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 48 }}>
@@ -37,13 +40,35 @@ export default function AdScreen() {
       <View style={{ padding: 16, gap: 10 }}>
         <View style={s.row}>
           <CategoryBadge category={ad.category} />
+          {external && <SourceBadge source={ad.source} />}
           {ad.status === 'closed' && <Text style={s.muted}>Объявление закрыто</Text>}
         </View>
         <Text style={s.h1}>{ad.title}</Text>
+        <View style={[s.row, { flexWrap: 'wrap', columnGap: 14 }]}>
+          {!!ad.district && (
+            <View style={s.row}><Ionicons name="location" size={16} color={C.primary} /><Text style={[s.text, { fontWeight: '600' }]}>{DISTRICT[ad.district]?.name ?? ad.district}</Text></View>
+          )}
+          <View style={s.row}>
+            <Ionicons name="calendar" size={16} color={C.primary} />
+            <Text style={[s.text, { fontWeight: '600' }]}>
+              {ad.lost_at ? (ad.category === 'lost' ? 'Потерялся ' : ad.category === 'found' ? 'Найден ' : '') : 'Опубликовано '}{formatDateTime(new Date(when))}
+            </Text>
+          </View>
+        </View>
+        {external && (
+          <View style={[s.card, { gap: 8, backgroundColor: '#F1F3F5' }]}>
+            <Text style={[s.text, { fontWeight: '700' }]}>Перенесено с {SOURCE[ad.source ?? 'other']?.name ?? 'другой площадки'}</Text>
+            <Text style={s.muted}>Автор этого объявления не пользуется Лапкой: свяжитесь с ним по телефону или в исходном посте.</Text>
+            {!!ad.source_url && (
+              <Pressable style={s.btnGhost} onPress={() => Linking.openURL(ad.source_url!).catch(() => Alert.alert('Не удалось открыть ссылку'))}>
+                <Ionicons name="open-outline" size={18} color={C.text} /><Text style={s.btnGhostText}>Открыть оригинал</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
         {!!ad.reward && <Text style={{ fontSize: 18, fontWeight: '800', color: C.primary }}>Награда {money(ad.reward)}</Text>}
         {!!attrsText(ad.attrs) && <Text style={[s.text, { fontWeight: '600' }]}>{attrsText(ad.attrs)}</Text>}
         {!!ad.description && <Text style={s.text}>{ad.description}</Text>}
-        {!!ad.lost_at && <Text style={s.muted}>{ad.category === 'lost' ? 'Потерялся' : 'Найден'}: {formatDateTime(new Date(ad.lost_at))}</Text>}
         {!!ad.address && <Text style={s.muted}>📍 {ad.address}</Text>}
         {ad.lat != null && ad.lng != null && (
           <View style={{ height: 180, borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: C.line }} pointerEvents="none">
@@ -51,10 +76,13 @@ export default function AdScreen() {
           </View>
         )}
 
-        <Pressable style={s.btnGhost} onPress={() => Linking.openURL(`tel:${ad.phone}`)}>
-          <Ionicons name="call" size={18} color={C.text} /><Text style={s.btnGhostText}>{ad.phone}</Text>
-        </Pressable>
-        {!ad.own && (
+        {!!ad.phone && (
+          <Pressable style={s.btnGhost} onPress={() => Linking.openURL(`tel:${ad.phone}`)}>
+            <Ionicons name="call" size={18} color={C.text} /><Text style={s.btnGhostText}>{ad.phone}</Text>
+          </Pressable>
+        )}
+        {/* An ad from another platform has no author in the app to chat with. */}
+        {!ad.own && !external && (
           <Pressable style={s.btn} disabled={busy} onPress={() => act(async () => openChat((await api<{ id: number }>(`/ads/${ad.id}/chat`, { body: {} })).id))}>
             <Ionicons name="chatbubbles" size={18} color="#fff" /><Text style={s.btnText}>Написать</Text>
           </Pressable>
