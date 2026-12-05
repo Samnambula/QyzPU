@@ -61,6 +61,9 @@ export const BREEDS = {
   },
 };
 const MIXED = ['дворняж', 'беспород', 'метис'];
+// Typical adult size of a breed on the SIZES scale, used when the text names the breed but not the size.
+// Breeds that vary a lot (poodle: toy…standard) and most cats (all about the same size) are left out.
+const BREED_SIZE = { yorkie: 0, spitz: 0, pug: 0.5, corgi: 0.5, dachshund: 0.5, husky: 1, labrador: 1.5, shepherd: 2, alabai: 2, maine_coon: 1.5 };
 const EXACT_BREED_WORDS = new Set(['такса', 'таксу', 'таксы', 'таксой', 'таксик', 'алабай', 'алабая', 'алабаю', 'алабаем']);
 
 // Kazakh: whole words, not prefixes — short stems like "ит" (dog) would otherwise catch "итог".
@@ -207,6 +210,8 @@ export function extractFromText(text = '') {
   // A breed of another species ("кот как хаски") is dropped rather than overriding the species.
   if (breedHit && breedHit.species === attrs.species) attrs.breed = breedHit.breed;
   else if (!breedHit && hits(ws, MIXED) && attrs.species) attrs.breed = 'mixed';
+  // A husky is medium-sized even if nobody wrote it; a husky puppy isn't, so no guess for the young.
+  if (attrs.size == null && attrs.age !== 'young' && BREED_SIZE[attrs.breed] != null) attrs.size = BREED_SIZE[attrs.breed];
   const marks = Object.keys(MARKS).filter((k) => MARKS[k].some((p) => markHit(ws, p)));
   if (marks.length) attrs.marks = marks;
   return attrs;

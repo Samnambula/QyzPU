@@ -47,6 +47,14 @@ test('round 2: species is the main animal word, not a companion or comparison', 
   assert.equal(extractFromText('кот как хаски').species, 'cat');
 });
 
+test('round 2: size from the breed when the text has none (not for puppies)', () => {
+  assert.equal(extractFromText('Пропал хаски, ошейник').size, 1);
+  assert.equal(extractFromText('Найдена такса').size, 0.5);
+  assert.equal(extractFromText('маленький хаски').size, 0); // the text wins
+  assert.equal(extractFromText('Щенок хаски, ошейник с жетоном').size, undefined); // a puppy is small whatever the breed
+  assert.equal(extractFromText('пудель').size, undefined); // toy…standard: no guess
+});
+
 test('round 2: Kazakh instrumental case', () => {
   assert.equal(extractFromText('итпен').species, 'dog');
   assert.equal(extractFromText('мысықпен').species, 'cat');
