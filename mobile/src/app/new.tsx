@@ -11,7 +11,7 @@ import { ALMATY, MapView } from '@/components/MapView';
 import { Ad, api, Attrs, Category, photoForm, photoUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RecognitionSummary } from '@/components/RecognitionSummary';
-import { C, CATEGORY, s } from '@/lib/ui';
+import { BREEDS_BY_SPECIES, C, CATEGORY, s } from '@/lib/ui';
 
 const CATS = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.label]));
 const PLACEHOLDER: Record<Category, string> = {
@@ -27,6 +27,19 @@ type Analysis = {
   confidence: Record<string, number>; sources: Record<string, 'photo' | 'text' | 'both'>; title_suggestion: string | null;
 };
 
+/** Text result over the photo's guesses — the same rule as mergeAttrs/sourcesOf in server/src/attrs.js and routes/recognition.js. */
+function withPhotoGuess(fromText: Attrs, fromImage: Attrs) {
+  const attrs: Attrs = { ...fromImage, ...fromText };
+  const marks = [...new Set([...(fromImage.marks ?? []), ...(fromText.marks ?? [])])];
+  if (marks.length) attrs.marks = marks;
+  if (attrs.breed && attrs.breed !== 'mixed' && attrs.species && !BREEDS_BY_SPECIES[attrs.species]?.includes(attrs.breed)) delete attrs.breed;
+  const sources = Object.fromEntries((Object.keys(attrs) as (keyof Attrs)[]).map((k) => {
+    const t = fromText[k] !== undefined, p = fromImage[k] !== undefined;
+    return [k, t && p ? 'both' : t ? 'text' : 'photo'] as const;
+  }));
+  return { attrs, sources };
+}
+
 /** Create a new ad, or edit an existing one when opened as /new?id=… */
 export default function NewAd() {
   const { user } = useAuth();
@@ -39,6 +52,9 @@ export default function NewAd() {
   const [attrs, setAttrs] = useState<Attrs>({});
   const [recognized, setRecognized] = useState<Attrs | null>(null); // last /analyze result, for the summary
   const [hints, setHints] = useState<RecognitionHints | undefined>();
+  // What CLIP saw on the uploaded photo. "Распознать" again sends only the text, so the photo's part is kept here.
+  // shortcut: an ad opened for editing has none (the server doesn't keep it), so there re-analysis is text only.
+  const [photoGuess, setPhotoGuess] = useState<Pick<Analysis, 'fromImage' | 'confidence'> | null>(null);
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [reward, setReward] = useState('');
   const [lostAt, setLostAt] = useState(() => new Date());
@@ -69,11 +85,14 @@ export default function NewAd() {
       const r = await api<Analysis>('/analyze', { form: photoForm(toUpload, { text: `${title} ${description}`, category }) });
       const uploaded = r.photo ?? (newUri ? null : photo);
       setPhoto(uploaded);
+      const guess = r.photo ? { fromImage: r.fromImage, confidence: r.confidence } : uploaded ? photoGuess : null;
+      setPhotoGuess(guess);
       // Show exactly what was recognized now; the owner corrects it by hand if needed. Merging with the previous
       // chips kept a stale "Собака" next to "Распознали: Кошка" after the text was rewritten.
-      setAttrs(r.attrs);
-      setRecognized(r.attrs);
-      setHints({ confidence: r.confidence, sources: r.sources });
+      const result = !r.photo && guess ? withPhotoGuess(r.fromText, guess.fromImage) : r;
+      setAttrs(result.attrs);
+      setRecognized(result.attrs);
+      setHints({ confidence: guess?.confidence ?? r.confidence, sources: result.sources });
       if (r.title_suggestion) setTitle((t) => t.trim() ? t : r.title_suggestion!); // only fill an empty title
       return uploaded;
     } catch (e: any) {
