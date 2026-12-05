@@ -54,14 +54,15 @@ test('API: finder sees and confirms the pair; external ads give a contact instea
     assert.equal((await call(`/ads/${foundAd.id}/matches`, null, a.token)).status, 404);
     assert.ok((await call('/notifications', null, b.token)).body.some((n) => n.text.startsWith('Похоже, хозяин ищет')));
 
+    // the finder confirms: that is the finder's decision; the owner sees it as other_status
     const done = await call(`/matches/${mine.body[0].id}`, { status: 'confirmed' }, b.token);
     assert.ok(done.body.chat_id);
-    for (const [who, side] of [[a, 'seeker'], [b, 'finder']]) {
+    for (const [who, side, status, other_status] of [[a, 'seeker', 'new', 'confirmed'], [b, 'finder', 'confirmed', 'new']]) {
       const list = (await call('/matches', null, who.token)).body;
       assert.equal(list.length, 1);
-      assert.equal(list[0].status, 'confirmed');
-      assert.equal(list[0].side, side);
+      assert.deepEqual([list[0].side, list[0].status, list[0].other_status], [side, status, other_status]);
     }
+    assert.equal(db.prepare('SELECT status FROM matches WHERE id = ?').get(mine.body[0].id).status, 'confirmed'); // overall outcome
     // guest view: similar ads of someone else's ad, own ads excluded
     assert.equal((await call(`/ads/${lostAd.id}/similar`, null, b.token)).body.results.length, 0);
     assert.equal((await call(`/ads/${foundAd.id}/similar`, null, b.token)).body.results[0].ad.id, lostAd.id);
@@ -77,12 +78,55 @@ test('API: finder sees and confirms the pair; external ads give a contact instea
     assert.equal(res.chat_id, undefined);
     assert.deepEqual(res.contact, { phone: '+77770000000', source: 'olx', source_url: 'https://olx.kz/1' });
 
-    // reject hides the pair for both sides, «Вернуть» brings it back
+    // reject hides the pair for the side that rejected, «Вернуть» brings it back
     await call(`/matches/${ext.id}`, { status: 'rejected' }, a.token);
     assert.equal((await call('/matches?status=rejected', null, a.token)).body.length, 1);
     await call(`/matches/${ext.id}`, { status: 'new' }, a.token);
-    assert.equal((await call('/matches?status=new', null, a.token)).body.length, 1);
+    assert.ok((await call('/matches?status=new', null, a.token)).body.some((x) => x.id === ext.id));
+
+    // finder rejects → the pair stays with the owner (other_status: rejected); owner confirms → finder sees it
+    const lost2 = await ad({ category: 'lost', title: 'Пропал кот', description: 'чёрный кот, длинная шерсть' }, a);
+    await ad({ category: 'found', title: 'Нашли кота', description: 'чёрный пушистый кот' }, b);
+    const pair = (await call(`/ads/${lost2.id}/matches`, null, a.token)).body.find((x) => x.other.user_id === b.id);
+    assert.ok(pair, 'cat pair stored');
+    assert.equal((await call(`/matches/${pair.id}`, { status: 'rejected' }, b.token)).status, 200);
+    const ownerView = (await call(`/ads/${lost2.id}`, null, a.token)).body.matches.find((x) => x.id === pair.id);
+    assert.deepEqual([ownerView?.status, ownerView?.other_status], ['new', 'rejected']);
+    assert.ok(!(await call('/matches', null, b.token)).body.some((x) => x.id === pair.id)); // gone for the finder
+    assert.ok((await call(`/matches/${pair.id}`, { status: 'confirmed' }, a.token)).body.chat_id);
+    const finderView = (await call('/matches?status=rejected', null, b.token)).body.find((x) => x.id === pair.id);
+    assert.deepEqual([finderView?.status, finderView?.other_status], ['rejected', 'confirmed']);
+    assert.equal(db.prepare('SELECT status FROM matches WHERE id = ?').get(pair.id).status, 'confirmed');
+
+    // both ads are Анины: her own Lapka «found» and a «lost» she imported from OLX → contact, not a 400
+    const { lastInsertRowid: importedId } = db.prepare(`INSERT INTO ads (user_id, category, title, phone, lost_at, lat, lng, attrs, source, source_url, created_at)
+      VALUES (?, 'lost', 'Ищут белого кролика', '+77771112233', ?, 43.24, 76.9, ?, 'olx', 'https://olx.kz/2', ?)`)
+      .run(a.id, Date.now(), JSON.stringify({ species: 'rabbit', colors: ['white'], size: 0 }), Date.now());
+    const ownFound = await ad({ category: 'found', title: 'Нашла белого кролика', description: 'маленький белый кролик' }, a);
+    const both = db.prepare('SELECT id FROM matches WHERE ad_id = ? AND other_id = ?').get(importedId, ownFound.id);
+    assert.ok(both, 'own Lapka ad paired with own imported post');
+    const r = await call(`/matches/${both.id}`, { status: 'confirmed' }, a.token);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.chat_id, undefined);
+    assert.deepEqual(r.body.contact, { phone: '+77771112233', source: 'olx', source_url: 'https://olx.kz/2' });
+    const mineBoth = { ...db.prepare('SELECT seeker_status, finder_status FROM matches WHERE id = ?').get(both.id) };
+    assert.deepEqual(mineBoth, { seeker_status: 'confirmed', finder_status: 'confirmed' }); // owner of both sides decides for both
   } finally {
     server.close();
   }
+});
+
+test('migration: an old shared status becomes both sides\' status', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { migrateMatchSides } = await import('../src/routes/matches.js');
+  const old = new DatabaseSync(':memory:');
+  old.exec(`CREATE TABLE matches (id INTEGER PRIMARY KEY, ad_id INTEGER, other_id INTEGER, score REAL, reasons TEXT, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER);
+    INSERT INTO matches (ad_id, other_id, score, reasons, status, created_at) VALUES (1, 2, 0.8, '[]', 'rejected', 0), (3, 4, 0.7, '[]', 'confirmed', 0), (5, 6, 0.6, '[]', 'new', 0);`);
+  migrateMatchSides(old);
+  migrateMatchSides(old); // idempotent: a second start changes nothing
+  assert.deepEqual(old.prepare('SELECT status, seeker_status, finder_status FROM matches ORDER BY id').all().map((r) => ({ ...r })), [
+    { status: 'rejected', seeker_status: 'rejected', finder_status: 'rejected' },
+    { status: 'confirmed', seeker_status: 'confirmed', finder_status: 'confirmed' },
+    { status: 'new', seeker_status: 'new', finder_status: 'new' },
+  ]);
 });

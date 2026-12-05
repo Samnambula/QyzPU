@@ -5,15 +5,21 @@ import { Ad, Reason, Signal } from '@/lib/api';
 import { C, s } from '@/lib/ui';
 import { AdCard } from './AdCard';
 
-/** A suggested ad with the reasons it matched; optional accept / reject actions. */
-export function MatchCard({ ad, score, reasons, signals, onReject, onAccept, acceptLabel = 'Это мой!', rejectLabel = 'Не мой' }: {
+/** A suggested ad with the reasons it matched; optional accept / reject actions and a note (e.g. the other side said yes). */
+export function MatchCard({ ad, score, reasons, signals, onReject, onAccept, acceptLabel = 'Это мой!', rejectLabel = 'Не мой', note }: {
   ad: Ad; score: number; reasons: Reason[]; signals?: Signal[];
-  onReject?: () => void; onAccept?: () => void; acceptLabel?: string; rejectLabel?: string;
+  onReject?: () => void; onAccept?: () => void; acceptLabel?: string; rejectLabel?: string; note?: string;
 }) {
   const pct = Math.round(score * 100);
   return (
     <View style={{ gap: 8 }}>
       <AdCard ad={ad} right={<Text style={{ marginLeft: 'auto', fontWeight: '800', color: pct >= 70 ? C.ok : C.primary }}>{pct}%</Text>} />
+      {note && (
+        <View style={[s.row, { backgroundColor: '#EBFBEE', borderRadius: 10, padding: 10 }]}>
+          <Ionicons name="checkmark-circle" size={18} color={C.ok} />
+          <Text style={[s.text, { flex: 1, color: C.ok, fontWeight: '600' }]}>{note}</Text>
+        </View>
+      )}
       <View style={{ paddingHorizontal: 6, gap: 3 }}>
         <Text style={[s.muted, { fontWeight: '600' }]}>Почему похоже:</Text>
         {signals?.length ? [...signals].sort((x, y) => y.weight - x.weight).map((sg) => (
