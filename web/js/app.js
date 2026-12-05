@@ -5,7 +5,7 @@ import { CONSENT_KEY, privacyHtml, welcome } from './more.js';
 
 export const session = { user: null };
 
-const NAV = [['ads', 'Объявления'], ['search', 'Поиск по фото'], ['map', 'Карта'], ['mine', 'Мои объявления'], ['chats', 'Сообщения']];
+const NAV = [['ads', 'Объявления'], ['map', 'Карта'], ['mine', 'Мои объявления'], ['chats', 'Сообщения']];
 
 export const initial = (name) => (name?.trim()[0] ?? '?').toUpperCase();
 
@@ -83,6 +83,7 @@ async function route() {
   shell();
   for (const a of $$('[data-nav]')) a.classList.toggle('on', a.dataset.nav === name);
   $('.fab').hidden = name === 'new' || name === 'chats';
+  $('#main').classList.toggle('bleed', name === 'map' || name === 'chats'); // edge-to-edge pages, no padding or page scroll
   const page = pages[name] ?? pages.ads;
   const main = $('#main');
   main.innerHTML = '<div class="loading">Загрузка…</div>';
