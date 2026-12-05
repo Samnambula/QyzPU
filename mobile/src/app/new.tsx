@@ -5,12 +5,13 @@ import * as Location from 'expo-location';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { AttrEditor, Chips } from '@/components/AttrEditor';
+import { AttrEditor, Chips, RecognitionHints } from '@/components/AttrEditor';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ALMATY, MapView } from '@/components/MapView';
 import { Ad, api, Attrs, Category, photoForm, photoUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { attrsText, C, CATEGORY, s } from '@/lib/ui';
+import { RecognitionSummary } from '@/components/RecognitionSummary';
+import { C, CATEGORY, s } from '@/lib/ui';
 
 const CATS = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.label]));
 const PLACEHOLDER: Record<Category, string> = {
@@ -18,6 +19,12 @@ const PLACEHOLDER: Record<Category, string> = {
   found: 'Найдена кошка возле ТЦ',
   rehome: 'Отдам кота в добрые руки',
   adopt_wish: 'Хочу взять небольшую рыжую собаку',
+};
+
+// POST /api/analyze response (docs/team/CONTRACT.md §4.2).
+type Analysis = {
+  photo: string | null; attrs: Attrs; fromText: Attrs; fromImage: Attrs;
+  confidence: Record<string, number>; sources: Record<string, 'photo' | 'text' | 'both'>; title_suggestion: string | null;
 };
 
 /** Create a new ad, or edit an existing one when opened as /new?id=… */
@@ -30,7 +37,8 @@ export default function NewAd() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [attrs, setAttrs] = useState<Attrs>({});
-  const [recognized, setRecognized] = useState<string | null>(null);
+  const [recognized, setRecognized] = useState<Attrs | null>(null); // last /analyze result, for the summary
+  const [hints, setHints] = useState<RecognitionHints | undefined>();
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [reward, setReward] = useState('');
   const [lostAt, setLostAt] = useState(() => new Date());
@@ -58,12 +66,14 @@ export default function NewAd() {
     const toUpload = newUri ?? (photo ? null : localPhoto);
     setBusy('analyze');
     try {
-      const r = await api<{ photo: string | null; attrs: Attrs }>('/analyze', { form: photoForm(toUpload, { text: `${title} ${description}` }) });
+      const r = await api<Analysis>('/analyze', { form: photoForm(toUpload, { text: `${title} ${description}`, category }) });
       const uploaded = r.photo ?? (newUri ? null : photo);
       setPhoto(uploaded);
       // Keep what the user already chose by hand; fill in the rest.
       setAttrs((prev) => ({ ...r.attrs, ...Object.fromEntries(Object.entries(prev).filter(([, v]) => v != null && (!Array.isArray(v) || v.length))) }));
-      setRecognized(attrsText(r.attrs) || 'ничего не распознано — отметьте признаки вручную');
+      setRecognized(r.attrs);
+      setHints({ confidence: r.confidence, sources: r.sources });
+      if (r.title_suggestion) setTitle((t) => t.trim() ? t : r.title_suggestion!); // only fill an empty title
       return uploaded;
     } catch (e: any) {
       Alert.alert('Не удалось распознать', e.message);
@@ -157,10 +167,10 @@ export default function NewAd() {
             {busy === 'analyze' ? <ActivityIndicator color={C.primary} /> : <Text style={{ color: C.primary, fontWeight: '700' }}>Распознать</Text>}
           </Pressable>
         </View>
-        <Text style={[s.muted, { marginTop: 4 }]}>
-          {recognized ? `Распознали: ${recognized}. Проверьте и поправьте, если нужно.` : 'Нажмите «Распознать» — признаки определятся по фото и тексту.'}
-        </Text>
-        <AttrEditor value={attrs} onChange={setAttrs} />
+        {recognized && hints ? <RecognitionSummary attrs={recognized} hints={hints} /> : (
+          <Text style={[s.muted, { marginTop: 4 }]}>Нажмите «Распознать» — признаки определятся по фото и тексту.</Text>
+        )}
+        <AttrEditor value={attrs} onChange={setAttrs} hints={hints} />
       </View>
 
       {withTime && (
