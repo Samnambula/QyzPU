@@ -1,5 +1,6 @@
 // Scores two ads and explains why. Each signal yields 0..1 plus a human-readable reason;
-// missing signals (no photo, no location) are skipped and the weights renormalized.
+// missing signals (no location, no photo on either side) are skipped and the weights renormalized.
+// A photo on one side only counts as neutral (0.5): otherwise leaving the photo out would score higher.
 import { cosine } from './ai.js';
 import { RU } from './attrs.js';
 
@@ -38,7 +39,9 @@ function sizeScore(a, b) {
 }
 
 function photoScore(ea, eb, fromText) {
-  if (!ea || !eb) return null;
+  if (!ea && !eb) return null; // neither side has a photo: nothing to compare, the pair isn't penalised
+  // Only one side has a photo: count it as a neutral photo, so leaving the photo out never beats attaching one.
+  if (!ea || !eb) return { value: 0.5, ok: false, reason: 'у одного объявления нет фото — сравнить по фото нельзя' };
   // Raw CLIP cosine: image↔image is ~0.6 for unrelated pets and 0.9+ for the same one;
   // text↔image (a "хочу приютить" description without photo) lives in a lower 0.18–0.32 band.
   const [lo, span] = fromText ? [0.18, 0.14] : [0.6, 0.32];
@@ -123,7 +126,7 @@ export function compare(a, b) {
     const w = p.weight ?? WEIGHTS[key];
     sum += w * p.value;
     weight += w;
-    const ok = p.value >= 0.5;
+    const ok = p.ok ?? p.value >= 0.5; // a neutral stand-in (missing photo) is not evidence for the pair
     reasons.push({ ok, text: p.reason });
     signals.push({ key, value: Math.round(p.value * 100) / 100, weight: w, ok, text: p.reason });
   }
