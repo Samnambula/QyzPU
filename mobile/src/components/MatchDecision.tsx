@@ -1,5 +1,6 @@
 import { Alert, Linking } from 'react-native';
 import { api, Category } from '@/lib/api';
+import { SOURCE } from '@/lib/catalog';
 import { openChat } from './MatchCard';
 
 type Contact = { phone: string; source: string; source_url: string | null };
@@ -24,7 +25,7 @@ export async function decideMatch(id: number, status: 'confirmed' | 'rejected' |
 }
 
 function showContact(c: Contact) {
-  Alert.alert('Объявление с другой площадки', `Автор не пользуется Лапкой — свяжитесь с ним напрямую (${c.source}).`, [
+  Alert.alert('Объявление с другой площадки', `Автор не пользуется Лапкой — свяжитесь с ним напрямую (${SOURCE[c.source]?.short ?? c.source}).`, [
     ...(c.phone ? [{ text: `Позвонить ${c.phone}`, onPress: () => Linking.openURL(`tel:${c.phone}`) }] : []),
     ...(c.source_url ? [{ text: 'Открыть объявление', onPress: () => Linking.openURL(c.source_url!) }] : []),
     { text: 'Закрыть', style: 'cancel' as const },

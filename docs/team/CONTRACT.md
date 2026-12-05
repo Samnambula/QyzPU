@@ -1,4 +1,4 @@
-# Контракт интеграции «Лапка» v1.0
+# Контракт интеграции «Лапка» v1.1
 
 Единый документ для Аскара, Давида, Беки и интегратора. Это источник правды: если промпт и контракт
 расходятся — прав контракт. Менять контракт может только интегратор (или все трое по договорённости,
@@ -18,6 +18,7 @@
 | **Аскар** — распознавание и создание объявления | `src/ai.js`, `src/attrs.js`, `src/routes/recognition.js`, новый `test/recognition.test.js` | `src/app/new.tsx`, `src/components/AttrEditor.tsx`, `src/lib/ui.ts` (только `ATTR`, `attrsText` и новые подписи признаков), новые `src/components/Recognition*.tsx` |
 | **Давид** — совпадения и объяснения | `src/match.js`, `src/routes/matches.js`, новый `test/matching.test.js` | `src/components/MatchCard.tsx`, `src/components/AdMatches.tsx`, `src/app/matches.tsx`, `src/app/smart-search.tsx`, `src/app/notifications.tsx`, `src/app/(tabs)/mine.tsx`, новые `src/components/Match*.tsx` |
 | **Бека** — каталог, районы, внешние площадки | `src/routes/ads.js`, `src/search.js`, `src/seed.js`, новые `src/catalog.js`, `src/import.js`, `demo-external.json`, `test/catalog.test.js` | `src/app/(tabs)/index.tsx`, `src/app/(tabs)/map.tsx`, `src/app/ad/[id].tsx`, `src/app/import.tsx`, `src/components/AdCard.tsx`, `src/components/FilterSheet.tsx`, `src/components/MapView.tsx`, новые `src/lib/catalog.ts`, `src/components/Catalog*.tsx` |
+| **Давид** — веб-версия (с 2-го круга) | — | `web/**` (раздаётся сервером из `index.js`) |
 | **Заморожено** (только интегратор) | `src/index.js`, `src/common.js`, `src/db.js`, `src/security.js`, `test/match.test.js`, `package.json`, `package-lock.json`, `demo-photos/` | `src/lib/api.ts`, `src/lib/auth.tsx`, `src/lib/notify.ts`, `src/lib/flyer.ts`, `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`, `src/app/(tabs)/profile.tsx`, `login.tsx`, `welcome.tsx`, `privacy.tsx`, `support.tsx`, `admin.tsx`, `chat/[id].tsx`, `components/Logo.tsx`, `CreateFab.tsx`, `DateTimeField.tsx`, `app.json`, `package.json` |
 
 Корневой `README.md` — заморожен. Каждый участник пишет отчёт в `docs/team/results/<askar|david|beka>.md`.
@@ -192,4 +193,13 @@ type Match = {
    отклонения от контракта (если были — почему); как проверить руками; известные ограничения.
 
 ## Изменения контракта
-— (пока нет)
+- **v1.1 (интеграция первого круга):**
+  - `POST /api/matches/:id` — решать может владелец любой стороны пары, поэтому `test/match.test.js:91`
+    (нашедший отклоняет) ждёт `200`, а не `404` (§4.3 так и было, тест отставал).
+  - `runMatching`: объявления одного пользователя не сравниваются, только если обе стороны `source = 'lapka'`
+    (человек может перенести чужой пост и сравнить его со своим объявлением).
+  - Модель CLIP кешируется в `server/.models/` (~580 МБ), папка в `server/.gitignore`.
+  - `index.js` раздаёт статику `web/` (веб-версия для ПК, владелец — Давид, §1).
+  - Новые экспорты сверх §3: `BREEDS` (`attrs.js`), `titleSuggestion` (`routes/recognition.js`),
+    `fillDistricts(db)` (`catalog.js`), `parseExternal` (`import.js`); mobile — `BREEDS_BY_SPECIES` (`ui.ts`),
+    `RecognitionHints` (`AttrEditor.tsx`), `SourceBadge` (`AdCard.tsx`), `MatchDecision.tsx`.
