@@ -279,3 +279,8 @@ h2.flush { margin-top: 0; }
   .wide-card { width: 100%; max-height: none; }
   .note { flex-direction: column; gap: 2px; }
 }
+
+/* cookie notice: a card at the bottom left, above the page */
+.cookie-notice { position: fixed; left: 24px; bottom: 24px; z-index: 1100; max-width: 520px; display: flex; align-items: center; gap: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.15); }
+.cookie-notice a { text-decoration: underline; } .cookie-notice .btn { flex: none; }
+@media (max-width: 760px) { .cookie-notice { left: 12px; right: 12px; bottom: 84px; max-width: none; flex-direction: column; align-items: stretch; } }

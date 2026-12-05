@@ -1,11 +1,13 @@
 // Same API as mobile/src/lib/api.ts. The web app is served by the API server itself, so paths are same-origin.
-// shortcut: token sits in localStorage (needs strict escaping, see html() in ui.js); move to an httpOnly cookie if the web app goes public.
-let token = localStorage.getItem('token');
+// The session lives in an HttpOnly cookie the server sets on sign-in: page scripts never see it, the browser sends it.
+let signedIn = false;
+export const setSignedIn = (v) => { signedIn = v; };
 
-export const getToken = () => token;
-export function setToken(t) {
-  token = t;
-  if (t) localStorage.setItem('token', t); else localStorage.removeItem('token');
+// Before the cookie, the token sat in localStorage: revoke that session on the server once and forget it.
+const legacy = localStorage.getItem('token');
+if (legacy) {
+  localStorage.removeItem('token');
+  fetch('/api/auth/logout', { method: 'POST', headers: { authorization: `Bearer ${legacy}`, 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
 }
 
 export const photoUrl = (photo) => (photo ? `/uploads/${encodeURIComponent(photo)}` : null);
@@ -14,11 +16,13 @@ export const photoUrl = (photo) => (photo ? `/uploads/${encodeURIComponent(photo
 export async function api(path, { method, body, form } = {}) {
   const res = await fetch(`/api${path}`, {
     method: method ?? (body || form ? 'POST' : 'GET'),
-    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: body ? { 'content-type': 'application/json' } : {},
+    credentials: 'same-origin', // sends the session cookie
     body: form ?? (body ? JSON.stringify(body) : undefined),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && token) { setToken(null); location.hash = '#/login'; }
+  // The session ended (expired, signed out elsewhere, blocked): reload as a guest on the sign-in page.
+  if (res.status === 401 && signedIn) { signedIn = false; location.hash = '#/login'; location.reload(); }
   if (!res.ok) throw Object.assign(new Error(data.error ?? `Ошибка ${res.status}`), { data, status: res.status });
   return data;
 }

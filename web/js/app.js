@@ -1,7 +1,7 @@
-import { api, getToken, noteLink, setToken } from './api.js';
+import { api, noteLink, setSignedIn } from './api.js';
 import { $, $$, attempt, citySelect, html, icon, toast } from './ui.js';
 import { pages } from './pages.js';
-import { CONSENT_KEY, welcome } from './more.js';
+import { CONSENT_KEY, cookieNotice, welcome } from './more.js';
 
 export const session = { user: null };
 
@@ -30,6 +30,7 @@ function shell() {
     </header>
     <div class="layout"><main id="main"></main></div>
     <a class="fab" href="#/new" aria-label="Создать объявление">${icon('plus')}<span class="wide-only">Создать объявление</span></a>`);
+  cookieNotice();
   if (!session.user) return;
   $('.avatar').textContent = initial(session.user.name);
   pollNotifications();
@@ -92,8 +93,9 @@ export function askLogin() {
   location.hash = '#/login';
 }
 
-export function signIn({ token, user }) {
-  setToken(token);
+/** The server has already set the session cookie; the token in the answer is for the mobile app. */
+export function signIn({ user }) {
+  setSignedIn(true);
   session.user = user;
   // Mobile asks for notification permission right after sign-in; the browser shows its own prompt.
   if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
@@ -103,8 +105,8 @@ export function signIn({ token, user }) {
 }
 
 export async function signOut() {
-  await api('/auth/logout', { body: {} }).catch(() => {});
-  setToken(null);
+  await api('/auth/logout', { body: {} }).catch(() => {}); // the server also clears the cookie
+  setSignedIn(false);
   session.user = null;
   clearInterval(pollTimer);
   document.body.innerHTML = '';
@@ -197,7 +199,8 @@ function renderLogin(mode = 'login', state = {}) {
 window.addEventListener('hashchange', route);
 
 (async () => {
-  if (getToken()) session.user = await api('/me').catch(() => null);
-  if (!session.user) setToken(null);
+  // A valid session cookie signs the user in; without one /me answers 401 and the site opens for a guest.
+  session.user = await api('/me').catch(() => null);
+  setSignedIn(!!session.user);
   route();
 })();
