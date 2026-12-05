@@ -1,0 +1,171 @@
+import { api, getToken, setToken } from './api.js';
+import { $, $$, attempt, html, icon, toast } from './ui.js';
+import { pages } from './pages.js';
+
+export const session = { user: null };
+
+const NAV = [['ads', 'Объявления'], ['map', 'Карта'], ['mine', 'Мои объявления'], ['chats', 'Сообщения']];
+
+export const initial = (name) => (name?.trim()[0] ?? '?').toUpperCase();
+
+function shell() {
+  if ($('#main')) return;
+  document.body.innerHTML = String(html`
+    <aside class="side">
+      <a class="logo" href="#/ads">Лапка</a>
+      <nav>${NAV.map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav>
+    </aside>
+    <div class="content">
+      <header class="top">
+        <a class="bell" href="#/notifications" data-nav="notifications" title="Уведомления" aria-label="Уведомления">${icon('bell')}<b class="count" hidden></b></a>
+        <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
+      </header>
+      <main id="main"></main>
+    </div>
+    <a class="fab" href="#/new">${icon('plus')}Создать объявление</a>`);
+  $('.avatar').textContent = initial(session.user.name);
+  pollNotifications();
+}
+
+// shortcut: polls every 15 s like the mobile app; switch both to push/WebSocket together.
+let pollTimer;
+function pollNotifications() {
+  clearInterval(pollTimer);
+  const tick = () => api('/notifications').then((list) => {
+    const n = list.filter((x) => !x.read).length;
+    const b = $('.bell .count');
+    if (b) { b.hidden = !n; b.textContent = n; }
+  }, () => {});
+  tick();
+  pollTimer = setInterval(tick, 15e3);
+}
+
+let cleanup = null;
+async function route() {
+  const [path, query = ''] = location.hash.slice(2).split('?');
+  const [name = 'ads', id] = path.split('/');
+  cleanup?.();
+  cleanup = null;
+  if (!session.user) {
+    document.body.innerHTML = '';
+    return renderLogin();
+  }
+  shell();
+  for (const a of $$('[data-nav]')) a.classList.toggle('on', a.dataset.nav === name);
+  $('.fab').hidden = name === 'new' || name === 'chats';
+  const page = pages[name] ?? pages.ads;
+  const main = $('#main');
+  main.innerHTML = '<div class="loading">Загрузка…</div>';
+  main.scrollTop = 0;
+  try {
+    cleanup = (await page(main, id, new URLSearchParams(query))) ?? null;
+  } catch (e) {
+    main.innerHTML = String(html`<div class="empty">${e.message}</div>`);
+  }
+}
+
+export function signIn({ token, user }) {
+  setToken(token);
+  session.user = user;
+  location.hash = '#/ads';
+  route();
+}
+
+export async function signOut() {
+  await api('/auth/logout', { body: {} }).catch(() => {});
+  setToken(null);
+  session.user = null;
+  clearInterval(pollTimer);
+  document.body.innerHTML = '';
+  location.hash = '#/login';
+}
+
+// --- login / registration (same flow as mobile/src/app/login.tsx) ---
+const DEMO_PASSWORD = 'Lapka2026demo'; // must match server/src/seed.js; works only while the server runs with DEMO on
+const DEMO = [['Аня', 'anya@demo.lapka.kz'], ['Ерлан', 'erlan@demo.lapka.kz'], ['Админ', 'admin@demo.lapka.kz']];
+
+async function post(path, body) {
+  return api(path, { body });
+}
+
+function renderLogin(mode = 'login', state = {}) {
+  const tabs = html`<div class="tabs">
+    ${[['login', 'Вход'], ['register', 'Регистрация'], ['sms', 'Вход по SMS']].map(([k, l]) => html`<button class="tab${mode === k ? ' on' : ''}" data-mode="${k}">${l}</button>`)}
+  </div>`;
+  const forms = {
+    login: html`<form>
+      <label class="label">Телефон или почта</label><input name="login" autocomplete="username" required>
+      <label class="label">Пароль</label><input name="password" type="password" autocomplete="current-password" required>
+      <button class="btn">Войти</button>
+      <p class="muted small">Демо-аккаунты: ${DEMO.map(([l, login]) => html`<a href="#" data-demo="${login}">${l}</a> `)}</p>
+    </form>`,
+    register: html`<form>
+      <label class="label">Имя</label><input name="name" required maxlength="60">
+      <label class="label">Телефон</label><input name="phone" type="tel" required placeholder="+7 700 000 00 00">
+      <label class="label">Почта</label><input name="email" type="email" required>
+      <label class="label">Город</label><input name="city" maxlength="60" placeholder="Алматы">
+      <label class="label">Пароль — не короче 8 символов, буквы и цифры</label><input name="password" type="password" autocomplete="new-password" required minlength="8">
+      <label class="label">Повторите пароль</label><input name="again" type="password" autocomplete="new-password" required>
+      <label class="check"><input type="checkbox" name="consent" required> Согласен с политикой конфиденциальности и обработкой персональных данных</label>
+      <button class="btn">Зарегистрироваться</button>
+    </form>`,
+    verify: html`<form>
+      <p>Мы отправили коды на ${state.phone} и на почту.</p>
+      ${state.dev_phone_code ? html`<p class="muted small">Тестовый режим: SMS ${state.dev_phone_code}, письмо ${state.dev_email_code}</p>` : ''}
+      <label class="label">Код из SMS</label><input name="phone_code" inputmode="numeric" required>
+      <label class="label">Код из письма</label><input name="email_code" inputmode="numeric" required>
+      <button class="btn">Подтвердить</button>
+      <button type="button" class="btn ghost" data-resend>Отправить коды ещё раз</button>
+    </form>`,
+    sms: html`<form>
+      <label class="label">Телефон</label><input name="phone" type="tel" required value="${state.phone ?? ''}">
+      ${state.sent ? html`
+        ${state.dev_code ? html`<p class="muted small">Тестовый режим: код ${state.dev_code}</p>` : ''}
+        <label class="label">Код из SMS</label><input name="code" inputmode="numeric" required>
+        <button class="btn">Войти</button>` : html`<button class="btn">Получить код</button>`}
+    </form>`,
+  };
+  document.body.innerHTML = String(html`<div class="auth"><div class="card auth-card">
+    <h1>Лапка</h1><p class="muted">Поиск потерянных животных</p>
+    ${mode === 'verify' ? '' : tabs}${forms[mode]}
+  </div></div>`);
+
+  for (const b of $$('[data-mode]')) b.onclick = () => renderLogin(b.dataset.mode);
+  for (const a of $$('[data-demo]')) a.onclick = (e) => { e.preventDefault(); attempt(async () => signIn(await post('/auth/login', { login: a.dataset.demo, password: DEMO_PASSWORD }))); };
+  const resend = $('[data-resend]');
+  if (resend) resend.onclick = () => attempt(async () => renderLogin('verify', { phone: state.phone, ...(await post('/auth/register/resend', { phone: state.phone })) }));
+
+  const form = $('.auth form');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const btn = $('button.btn:not(.ghost)', form);
+    btn.disabled = true;
+    try {
+      if (mode === 'login') signIn(await post('/auth/login', { login: f.login, password: f.password }));
+      if (mode === 'register') {
+        if (f.password !== f.again) throw new Error('Пароли не совпадают');
+        const r = await post('/auth/register', { name: f.name, phone: f.phone, email: f.email, city: f.city || null, password: f.password, consent: true });
+        renderLogin('verify', { phone: f.phone, ...r });
+      }
+      if (mode === 'verify') signIn(await post('/auth/register/verify', { phone: state.phone, phone_code: f.phone_code, email_code: f.email_code }));
+      if (mode === 'sms') {
+        if (state.sent) signIn(await post('/auth/verify', { phone: f.phone, code: f.code }));
+        else renderLogin('sms', { phone: f.phone, sent: true, ...(await post('/auth/request', { phone: f.phone })) });
+      }
+    } catch (err) {
+      // Password is right but the account isn't confirmed yet: go to the codes step.
+      if (err.data?.need_verify) return renderLogin('verify', err.data);
+      toast(err.message, true);
+      btn.disabled = false;
+    }
+  };
+}
+
+window.addEventListener('hashchange', route);
+
+(async () => {
+  if (getToken()) session.user = await api('/me').catch(() => null);
+  if (!session.user) setToken(null);
+  route();
+})();
