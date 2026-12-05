@@ -1,7 +1,7 @@
 // Import from other platforms (owner: Beka): the user pastes a post's text, we turn it into a draft ad.
 // Real sites are never scraped: no API, their rules forbid it, and markup changes all the time.
 import { extractFromText, validAttrs } from './attrs.js';
-import { cityOf, districtOf, sourceOf, SOURCES } from './catalog.js';
+import { districtOf, sourceOf, SOURCES } from './catalog.js';
 
 const D = 864e5;
 // The earliest of these words decides: "Нашли собаку, ищем хозяина" is found, not lost.
@@ -78,7 +78,7 @@ export function parseExternal(text, { source, source_url } = {}, now = Date.now(
     phone: phone(text),
     lost_at: lostAt(t, now),
     district,
-    city: cityOf({ district, text }),
+    city: 'almaty', // the person changes it in the draft; see cityOf for why it isn't read from the text
     address: address ? clean(address).replace(TIME_TAIL, '').slice(0, 200) : null,
     attrs: validAttrs(extractFromText(text)),
     source: SOURCES.includes(source) && source !== 'lapka' ? source : sourceOf(source_url),

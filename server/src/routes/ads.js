@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { extractFromText, validAttrs } from '../attrs.js';
 import { addCityColumn, CITIES, cityOf, districtOf, DISTRICTS, fillDistricts, sourceOf, SOURCES } from '../catalog.js';
 import { CATEGORIES, getAd, HttpError, now, num, str, UPLOADS } from '../common.js';
-import { adFromRow, db, publicAd } from '../db.js';
+import { adFor, adFromRow, db, publicAd } from '../db.js';
 import { parseExternal } from '../import.js';
 import { haversineKm } from '../match.js';
 import { searchScore } from '../search.js';
@@ -41,7 +41,7 @@ function adFields(b, user, old) {
   if (b.city && !CITIES[b.city]) throw new HttpError(400, 'Неизвестный город');
   const [lat, lng, address] = [num(b.lat), num(b.lng), str(b.address, 200, 'Адрес')];
   const inAlmaty = districtOf({ district: b.district, address, lat, lng });
-  const city = cityOf({ city: b.city, district: inAlmaty, text: address }) ?? old?.city ?? null;
+  const city = cityOf({ city: b.city, district: inAlmaty }) ?? old?.city ?? 'almaty'; // Лапка started in Almaty; the column defaults to it too
   const district = !city || city === 'almaty' ? inAlmaty : null; // districts are Almaty's
   return {
     category: b.category, title, description,
@@ -117,7 +117,7 @@ adsRouter.get('/ads', (req, res) => {
   if (f.sort === 'near' && here) rows.sort((a, b) => (a.lat == null) - (b.lat == null) || haversineKm(here, a) - haversineKm(here, b));
   if (f.sort === 'reward') rows.sort((a, b) => (b.reward ?? 0) - (a.reward ?? 0));
   if (f.sort === 'old') rows.reverse();
-  res.json(rows.map(publicAd));
+  res.json(rows.map(adFor(req.user)));
 });
 
 /** Draft from the text of a post on another platform; the client saves it with the usual POST /ads. */
@@ -132,7 +132,7 @@ adsRouter.get('/ads/:id', (req, res) => {
   const ad = getAd(req.params.id);
   if (!ad) throw new HttpError(404, 'Объявление не найдено');
   const own = ad.user_id === req.user.id;
-  res.json({ ...publicAd(ad), own, matches: own ? matchesFor(ad.id, req.user.id) : [] });
+  res.json({ ...adFor(req.user)(ad), own, matches: own ? matchesFor(ad.id, req.user.id) : [] });
 });
 
 /** Full edit by the owner: re-embed the photo and re-run matching (rejected matches stay rejected). */

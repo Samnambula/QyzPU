@@ -182,7 +182,7 @@ test('demo: a found ad with a photo is not outranked by photo-less posts, and po
   }
 });
 
-test('cities: all 90, found in post text, saved on ads, filtered; different cities without a map point don\'t match on place', async () => {
+test('cities: all 90, never guessed from text, saved on ads, filtered; different cities without a map point don\'t match on place', async () => {
   const { CITIES, cityOf } = await import('../src/catalog.js');
   assert.equal(Object.keys(CITIES).length, 90); // stat.gov.kz: 90 cities in Kazakhstan
   // web and mobile keep their own copy of the list (like districts): every city, same key and name, nothing extra
@@ -193,11 +193,9 @@ test('cities: all 90, found in post text, saved on ads, filtered; different citi
     const copy = Object.fromEntries([...block.matchAll(/(\w+): '([^']+)'/g)].map(([, k, n]) => [k, n]));
     assert.deepEqual(copy, CITIES, file);
   }
-  for (const [text, want] of [['Пропал кот в Астане', 'astana'], ['найдена собака, Караганды', 'karaganda'], ['в Усть-Каменогорске', 'ust_kamenogorsk'],
-    ['из Павлодара', 'pavlodar'], ['ул. Сатпаева, угол Абая', null], ['Талгарский тракт', null], ['Алматинская область', null]]) {
-    assert.equal(cityOf({ text }), want, text);
-  }
-  assert.equal(cityOf({ district: 'medeu', text: 'Астана' }), 'almaty'); // an Almaty district wins over a name in the text
+  assert.equal(cityOf({ district: 'medeu' }), 'almaty');
+  assert.equal(cityOf({ city: 'astana', district: 'medeu' }), 'astana');
+  assert.equal(cityOf({}), null);
 
   const lost = { category: 'lost', attrs: { species: 'cat', colors: ['black'] }, lost_at: 0 };
   const far = compare({ ...lost, city: 'astana' }, { ...lost, category: 'found', city: 'almaty' });
@@ -224,8 +222,10 @@ test('cities: all 90, found in post text, saved on ads, filtered; different citi
     assert.ok(listed.length && listed.every((a) => a.city === 'astana'));
     const edited = await call(`/ads/${astana.body.id}`, { category: 'lost', title: 'Пропала кошка', city: 'karaganda' }, token, 'PUT');
     assert.equal(edited.body.city, 'karaganda');
-    const { draft } = (await call('/import/parse', { text: 'Нашли рыжую собаку в Шымкенте возле рынка. Звоните +7 701 111 22 33' }, token)).body;
-    assert.equal(draft.city, 'shymkent');
+    // «мкр Аксай» is in Almaty, not the town Аксай: a draft starts in Almaty and the person picks another city
+    const { draft } = (await call('/import/parse', { text: 'Нашли рыжую собаку, мкр Аксай-4. Звоните +7 701 111 22 33' }, token)).body;
+    assert.equal(draft.city, 'almaty');
+    assert.equal((await call('/ads', { category: 'found', title: 'Нашли собаку', source: 'whatsapp' }, token)).body.city, 'almaty');
   } finally {
     server.close();
   }

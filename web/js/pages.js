@@ -196,7 +196,7 @@ async function adPage(root, id) {
         ${ad.address ? html`<p class="muted">Адрес: ${ad.address}</p>` : ''}
         ${ad.lost_at ? html`<p class="muted small">Опубликовано ${ago(ad.created_at)}</p>` : ''}
         <div class="actions">
-          ${ad.phone ? html`<a class="btn ghost" href="tel:${ad.phone}">${ad.phone}</a>` : ''}
+          ${ad.phone ? html`<a class="btn ghost" href="tel:${ad.phone}">${ad.phone}</a>` : session.user ? '' : html`<button class="btn ghost" data-login>Войдите, чтобы увидеть телефон</button>`}
           ${!ad.own && !external ? html`<button class="btn" data-chat>Написать</button>` : ''}
           ${ad.own ? html`
             <a class="btn ghost" href="#/new?id=${ad.id}">Редактировать</a>
@@ -212,6 +212,7 @@ async function adPage(root, id) {
 
   const m = hasPlace && makeMap($('.ad-map', root), { center: ad, zoom: 15, still: true, markers: adMarkers([ad]) });
   const on = (sel, fn) => { const el = $(sel, root); if (el) el.onclick = fn; };
+  on('[data-login]', askLogin);
   on('[data-chat]', () => (session.user ? attempt(async () => { location.hash = `#/chats/${(await api(`/ads/${ad.id}/chat`, { body: {} })).id}`; }) : askLogin()));
   on('[data-status]', () => attempt(async () => { await api(`/ads/${ad.id}`, { method: 'PATCH', body: { status: ad.status === 'active' ? 'closed' : 'active' } }); adPage(root, id); }));
   on('[data-delete]', () => confirm('Удалить объявление? Его фото, совпадения и переписка по нему будут удалены навсегда. Это нельзя отменить.')

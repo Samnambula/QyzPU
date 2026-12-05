@@ -45,19 +45,11 @@ export const CITY_REGIONS = [
 /** key → name of every city. */
 export const CITIES = Object.assign({}, ...CITY_REGIONS.map(([, c]) => c));
 
-// Names that are also everyday words, streets or Almaty districts («пр. Абая», «ул. Сатпаева», «Алатауский р-н»): never taken from free text.
-const NOT_IN_TEXT = new Set(['abay', 'alatau', 'alga', 'altay', 'aksu', 'esil', 'shar', 'shu', 'temir', 'zhem', 'aral', 'emba', 'kurchatov', 'satpaev']);
-// «в Астане», «из Караганды», «Усть-Каменогорске»: the name minus its last vowel or soft sign is enough of a stem.
-const CITY_STEMS = Object.entries(CITIES).filter(([k]) => !NOT_IN_TEXT.has(k))
-  .map(([k, name]) => [k, name.toLowerCase().replace(/ё/g, 'е').replace(/[аяыиеоуь]$/, '')]);
-
-/** Explicit key → an Almaty district means Almaty → a city named in the text → null (unknown). */
-export function cityOf({ city, district, text } = {}) {
-  if (CITIES[city]) return city;
-  if (DISTRICTS[district]) return 'almaty';
-  const t = ` ${(text ?? '').toLowerCase().replace(/ё/g, 'е')}`;
-  return CITY_STEMS.find(([, stem]) => new RegExp(`[^\\p{L}]${stem}\\p{L}{0,2}(?!\\p{L})`, 'u').test(t))?.[0] ?? null;
-}
+/**
+ * Explicit key → an Almaty district means Almaty → null. Never guessed from text: Almaty streets and microdistricts
+ * share names with towns («мкр Аксай», «ул. Конаева», «мкр Каратау») and would put the ad in another city.
+ */
+export const cityOf = ({ city, district } = {}) => (CITIES[city] ? city : DISTRICTS[district] ? 'almaty' : null);
 
 /**
  * City of an ad (key of CITIES, null = unknown). Defaults to Almaty: ads made while «Лапка» was Almaty-only, and inserts

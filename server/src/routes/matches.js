@@ -3,7 +3,7 @@ import express from 'express';
 import { analyzeImage } from '../ai.js';
 import { extractFromText, mergeAttrs } from '../attrs.js';
 import { CATEGORIES, getAd, HttpError, notify, now, num, openChat, str, upload } from '../common.js';
-import { adFromRow, db, publicAd } from '../db.js';
+import { adFor, adFromRow, db, publicAd } from '../db.js';
 import { COUNTERPART, NOTIFY_THRESHOLD, rank } from '../match.js';
 import { embeddingFor } from './recognition.js';
 
@@ -100,7 +100,7 @@ matchesRouter.get('/ads/:id/similar', (req, res) => {
   if (!ad || ad.status !== 'active') throw new HttpError(404, 'Объявление не найдено');
   const candidates = db.prepare("SELECT * FROM ads WHERE category = ? AND status = 'active' AND user_id != ?")
     .all(COUNTERPART[ad.category], req.user.id).map(adFromRow);
-  res.json({ results: rank(ad, candidates).slice(0, 10).map((m) => ({ ...m, ad: publicAd(m.ad) })) });
+  res.json({ results: rank(ad, candidates).slice(0, 10).map((m) => ({ ...m, ad: adFor(req.user)(m.ad) })) });
 });
 
 const contactOf = (ad) => ({ phone: ad.phone, source: ad.source, source_url: ad.source_url });
