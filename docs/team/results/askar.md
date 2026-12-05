@@ -123,7 +123,7 @@
 `server/src/attrs.js`, `server/src/ai.js` (одна строка), `server/test/recognition.test.js` (+5 тестов). Mobile не менялся — новых ключей нет.
 
 ## Проверка
-- `cd server; npm test` — **22/22** (17 из `main` + 5 новых); `match.test.js`, `matching.test.js`, `catalog.test.js`, `integration.test.js` не тронуты и зелёные.
+- `cd server; npm test` — **25/25** (17 из `main` + 8 новых: словари, главное слово, размер по породе, казахский, весь `demo-external.json`, птица без трёхцветного, модель Hugging Face, три фразы с телефона); `match.test.js`, `matching.test.js`, `catalog.test.js`, `integration.test.js` не тронуты и зелёные.
 - Весь `demo-external.json` (10 постов): у всех постов про собак `species: dog`, у Telegram-поста про Рекса `colors: [ginger]`, у «Найды… ладит с кошками» — `dog`.
 - Сервер с чистой базой (временная база через `DB_PATH`, чтобы не стирать рабочую `data.db`) → Аня → «Пропал пёс Рекс» → пара с Telegram-постом **96%**, `reasons`: «вид: собака; окрас совпадает: рыжий; размер совпадает: средний; рядом: 381 м; разница 1 дн.; совпадают приметы: ошейник». В `signals` Давида строки про вид нет — у него нет ключа `species` (контракт §2.3), вид идёт только в `reasons`.
 - **Руками на телефоне (Expo Go) — проверено Аскаром:** «+» → описание → «Распознать»:

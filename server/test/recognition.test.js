@@ -55,6 +55,14 @@ test('round 2: size from the breed when the text has none (not for puppies)', ()
   assert.equal(extractFromText('пудель').size, undefined); // toy…standard: no guess
 });
 
+// Exactly what was typed on a phone in Expo Go; the app sends `${title} ${description}` to /analyze.
+test('round 2: phone checks (title "Коч" + description), full result', () => {
+  const app = (description) => extractFromText(`Коч ${description}`);
+  assert.deepEqual(app('рыжеватый кобель, ладит с кошками'), { species: 'dog', colors: ['ginger'] });
+  assert.deepEqual(app('Кошечка-черепашечка, белые лапки'), { species: 'cat', colors: ['tricolor'], marks: ['white_paws'] });
+  assert.deepEqual(app('Щенок хаски, ошейник с жетоном'), { species: 'dog', age: 'young', breed: 'husky', marks: ['collar', 'tag'] });
+});
+
 test('round 2: Kazakh instrumental case', () => {
   assert.equal(extractFromText('итпен').species, 'dog');
   assert.equal(extractFromText('мысықпен').species, 'cat');
