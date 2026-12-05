@@ -116,7 +116,7 @@ adsRouter.put('/ads/:id', async (req, res) => {
     district=?, source=?, source_url=? WHERE id=?`)
     .run(ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at, ad.lat, ad.lng, ad.address, ad.photo,
       JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.district, ad.source, ad.source_url, ad.id);
-  db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND status = 'new'").run(ad.id, ad.id);
+  db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND seeker_status = 'new' AND finder_status = 'new'").run(ad.id, ad.id);
   if (ad.status === 'active') runMatching(ad);
   res.json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });
 });

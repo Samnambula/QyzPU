@@ -52,6 +52,7 @@ export type Signal = {
 export type Match = {
   id: number; ad_id: number; other_id: number; score: number; reasons: Reason[]; status: string; created_at: number;
   other: Ad; signals?: Signal[]; mine?: Ad; side?: 'seeker' | 'finder';
+  other_status?: 'new' | 'confirmed' | 'rejected'; // contract v1.2: decision of the other side; status = the viewer's
 };
 export type User = { id: number; name: string; phone: string; email: string | null; city: string | null; role: 'user' | 'admin' };
 export type Notification = { id: number; text: string; ad_id: number | null; match_id: number | null; chat_id: number | null; support_id: number | null; read: number; created_at: number };

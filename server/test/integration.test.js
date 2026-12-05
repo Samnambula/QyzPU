@@ -36,10 +36,24 @@ test('integration: demo pair seen from both sides, external posts, import, conta
     assert.equal(back.side, 'finder');
     assert.equal(back.other.id, rex.id);
 
+    // round 2 (David): each side decides for itself, and the owner's edit doesn't forget the finder's «Не он» (Beka's seam)
+    assert.equal((await call(`/matches/${pair.id}`, { status: 'rejected' }, erlan)).status, 200);
+    assert.equal((await call(`/ads/${rex.id}`, null, anya)).body.matches.find((m) => m.id === pair.id).other_status, 'rejected');
+    const edit = { ...rex, description: `${rex.description} Очень ждём.` };
+    assert.equal((await call(`/ads/${rex.id}`, edit, anya, 'PUT')).status, 200);
+    assert.equal(db.prepare('SELECT finder_status FROM matches WHERE ad_id = ? AND other_id = ?').get(rex.id, pair.other.id).finder_status, 'rejected');
+    assert.ok(!(await call(`/ads/${pair.other.id}`, null, erlan)).body.matches.some((m) => m.other.id === rex.id));
+
+    // round 2 (Askar): the Telegram post «рыжеватый кобель» is a ginger dog, so its pair with Рекс has a matching colour
+    const tg = (await call(`/ads/${rex.id}`, null, anya)).body.matches.find((m) => m.other.source_url === 'https://t.me/demo_lapka_almaty/12');
+    assert.deepEqual([tg.other.attrs.species, tg.other.attrs.colors], ['dog', ['ginger']]);
+    assert.ok(tg.signals.some((x) => x.key === 'color' && x.ok), JSON.stringify(tg.signals));
+
     // posts from other platforms are in the catalog and paired with Аня's ads
     const external = (await call('/ads?source=external', null, anya)).body;
     assert.ok(external.length);
-    const externalPair = rex.matches.find((m) => m.other.source !== 'lapka');
+    // re-read: the edit above refreshed unanswered suggestions, so their ids changed
+    const externalPair = (await call(`/ads/${rex.id}`, null, anya)).body.matches.find((m) => m.other.source !== 'lapka');
     assert.ok(externalPair, JSON.stringify(rex.matches.map((m) => m.other.title)));
 
     // import: Telegram-style text → draft → saved ad → found by platform + district, attrs from Askar, matches from David

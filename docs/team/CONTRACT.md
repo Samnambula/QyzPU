@@ -1,4 +1,4 @@
-# Контракт интеграции «Лапка» v1.1
+# Контракт интеграции «Лапка» v1.2
 
 Единый документ для Аскара, Давида, Беки и интегратора. Это источник правды: если промпт и контракт
 расходятся — прав контракт. Менять контракт может только интегратор (или все трое по договорённости,
@@ -75,7 +75,8 @@ type Signal = {
 };
 type Match = {
   id: number; ad_id: number; other_id: number; score: number;       // score 0..1
-  status: 'new' | 'confirmed' | 'rejected'; created_at: number;
+  status: 'new' | 'confirmed' | 'rejected'; created_at: number;  // v1.2: решение СМОТРЯЩЕЙ стороны
+  other_status?: 'new' | 'confirmed' | 'rejected';                 // v1.2: решение другой стороны
   reasons: Reason[];      // обязательно, для обратной совместимости
   signals?: Signal[];     // Давид
   other: Ad;              // объявление ДРУГОЙ стороны относительно того, кто смотрит
@@ -203,3 +204,17 @@ type Match = {
   - Новые экспорты сверх §3: `BREEDS` (`attrs.js`), `titleSuggestion` (`routes/recognition.js`),
     `fillDistricts(db)` (`catalog.js`), `parseExternal` (`import.js`); mobile — `BREEDS_BY_SPECIES` (`ui.ts`),
     `RecognitionHints` (`AttrEditor.tsx`), `SourceBadge` (`AdCard.tsx`), `MatchDecision.tsx`.
+- **v1.2 (интеграция второго круга):**
+  - **Решение по паре у каждой стороны** (Давид): колонки `matches.seeker_status`, `matches.finder_status`
+    (`TEXT NOT NULL DEFAULT 'new'`, миграция `migrateMatchSides` в `routes/matches.js`, старые строки
+    заполняются из `status`). В ответах `Match.status` — решение смотрящей стороны, `Match.other_status` —
+    другой (§2.3; в `mobile/src/lib/api.ts` добавлено). Колонка `matches.status` — итог пары: `confirmed`,
+    если подтвердил хоть кто-то; `rejected`, если отклонили обе; иначе `new`.
+  - Пары «без ответа», которые пересчитываются при правке объявления и в `seedDemo`, — это
+    `seeker_status = 'new' AND finder_status = 'new'` (раньше `status = 'new'`, что забывало одностороннее «Не он»).
+  - Подтверждение пары, где обе стороны — объявления вызывающего, отвечает `{ ok, contact }` без чата.
+  - **Районы по границам** (Бека): `server/almaty-districts.json` — полигоны 8 районов из OpenStreetMap
+    (ODbL, источник и дата в файле); `districtOf` — точка в полигоне, щели между упрощёнными границами
+    ≤ 100 м, вне районов — `null`. Центры районов удалены.
+  - Новые экспорты: `DEMO` (`seed.js`), `migrateMatchSides(db)` (`routes/matches.js`); пропсы —
+    `MatchCard.note?`; `web/js/import.js` (Давид).

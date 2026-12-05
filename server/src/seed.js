@@ -109,7 +109,7 @@ export async function seedDemo(runMatching) {
   touched.push(...await importExternal(t));
   if (!touched.length) return;
   // Match after all ads exist so both directions find each other; refresh suggestions the user hasn't answered yet.
-  const del = db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND status = 'new'");
+  const del = db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND seeker_status = 'new' AND finder_status = 'new'");
   for (const id of touched) del.run(id, id);
   for (const id of touched) {
     const r = db.prepare('SELECT * FROM ads WHERE id = ?').get(id);
