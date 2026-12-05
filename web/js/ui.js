@@ -19,6 +19,9 @@ const ICONS = {
 };
 export const icon = (name) => html([`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`]);
 
+// Through html`` so an array of cards joins without String(array)'s commas.
+export const render = (root, tpl) => { root.innerHTML = String(html`${tpl}`); };
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

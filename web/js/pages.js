@@ -2,11 +2,11 @@ import { ago, api, ATTR, attrsText, CATEGORY, dateTime, money, photoUrl } from '
 import { initial, session, signOut } from './app.js';
 import {
   $, $$, adCard, adMarkers, ALMATY, attempt, attrEditor, badge, bindChips, bindDecisions, chips, chipValue, here, html, icon, makeMap,
-  matchCard, readAttrs, toast,
+  matchCard, readAttrs, render, toast,
 } from './ui.js';
 
-// Through html`` so an array of cards joins without String(array)'s commas.
-const render = (root, tpl) => { root.innerHTML = String(html`${tpl}`); };
+import { admin } from './admin.js';
+
 const CATS = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.label]));
 
 // --- feed --------------------------------------------------------------------
@@ -443,4 +443,4 @@ async function profile(root, _id, query) {
   };
 }
 
-export const pages = { ads, map: mapPage, ad: adPage, new: newAd, mine, chats, notifications, profile };
+export const pages = { ads, map: mapPage, ad: adPage, new: newAd, mine, chats, notifications, profile, admin };

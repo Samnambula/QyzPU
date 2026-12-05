@@ -19,7 +19,8 @@ function shell() {
       <a class="avatar" href="#/profile" data-nav="profile" title="Профиль" aria-label="Профиль"></a>
     </header>
     <div class="layout">
-      <aside class="side" id="side"><nav>${NAV.map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav></aside>
+      <aside class="side" id="side"><nav>${[...NAV, ...(session.user.role === 'admin' ? [['admin', 'Админ-панель']] : [])]
+        .map(([k, label]) => html`<a href="#/${k}" data-nav="${k}">${label}</a>`)}</nav></aside>
       <main id="main"></main>
     </div>
     <a class="fab" href="#/new">${icon('plus')}Создать объявление</a>`);
