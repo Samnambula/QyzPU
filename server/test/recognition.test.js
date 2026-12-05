@@ -70,6 +70,39 @@ test('round 2: no "tricolor" from a bird photo', async () => {
   assert.ok(!r.attrs.colors.includes('tricolor'), JSON.stringify(r.attrs.colors));
 });
 
+test('Hugging Face CLIP: loads from server/.models, embeddings are sane, a dog photo reads as a dog', async (t) => {
+  const { existsSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { env } = await import('@huggingface/transformers');
+  const { cosine, imageEmbedding, textEmbeddings } = await import('../src/ai.js');
+  const photo = (f) => fileURLToPath(new URL(`../demo-photos/${f}.jpg`, import.meta.url));
+
+  // The cache lives next to the server, not inside node_modules (see ai.js).
+  assert.equal(fileURLToPath(new URL('../.models/', import.meta.url)), env.cacheDir);
+  let dog;
+  try {
+    dog = await imageEmbedding(photo('rex'));
+  } catch (e) {
+    return t.skip(`model not cached and huggingface.co unreachable: ${e.message}`);
+  }
+  assert.ok(existsSync(new URL('../.models/Xenova/clip-vit-base-patch32/onnx/vision_model.onnx', import.meta.url)), 'model files are in server/.models');
+
+  // 512 numbers, unit length: match.js thresholds assume normalized ViT-B/32 embeddings.
+  assert.equal(dog.length, 512);
+  assert.ok(Math.abs(Math.hypot(...dog) - 1) < 1e-4);
+  assert.ok(cosine(dog, await imageEmbedding(photo('rex'))) > 0.999, 'same photo → same embedding');
+
+  // Two different dogs are closer to each other than a dog to a cat.
+  const [otherDog, cat] = await Promise.all([imageEmbedding(photo('found-dog')), imageEmbedding(photo('musya'))]);
+  assert.ok(cosine(dog, otherDog) > cosine(dog, cat));
+
+  // Text ↔ image: the dog photo is closer to "a photo of a dog", the cat photo to "a photo of a cat".
+  const [tDog, tCat] = await textEmbeddings(['a photo of a dog', 'a photo of a cat']);
+  assert.equal(tDog.length, 512);
+  assert.ok(cosine(dog, tDog) > cosine(dog, tCat));
+  assert.ok(cosine(cat, tCat) > cosine(cat, tDog));
+});
+
 test('validAttrs keeps only contract keys and values; mergeAttrs unions marks', () => {
   assert.deepEqual(
     validAttrs({ species: 'cat', breed: 'husky', colors: ['ginger', 'pink', 'ginger'], marks: ['collar', 'x'], age: 'old', size: 3, extra: 1 }),
