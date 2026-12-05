@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { Chips } from '@/components/AttrEditor';
 import { MatchCard } from '@/components/MatchCard';
-import { bothMine, decideMatch, DECISION_LABELS, otherSideNote, SidedMatch } from '@/components/MatchDecision';
+import { bothMine, decideMatch, DECISION_LABELS, otherSideNote } from '@/components/MatchDecision';
 import { api, Match } from '@/lib/api';
 import { s } from '@/lib/ui';
 
@@ -46,7 +46,7 @@ export default function Matches() {
         ListEmptyComponent={loading ? undefined : <Text style={[s.muted, { textAlign: 'center', marginTop: 32 }]}>{EMPTY[tab]}</Text>}
         renderItem={({ item: m }) => {
           const labels = DECISION_LABELS[m.mine?.category ?? 'lost'];
-          const note = otherSideNote(m as SidedMatch, m.mine?.category ?? 'lost');
+          const note = otherSideNote(m, m.mine?.category ?? 'lost');
           return (
             <View style={{ gap: 6 }}>
               {m.mine && (

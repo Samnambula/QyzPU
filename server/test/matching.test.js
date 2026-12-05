@@ -130,3 +130,44 @@ test('migration: an old shared status becomes both sides\' status', async () => 
     { status: 'new', seeker_status: 'new', finder_status: 'new' },
   ]);
 });
+
+test('photo: leaving the photo out never beats a neutral photo; a clearly different photo loses', () => {
+  const here = { lat: lost.lat, lng: lost.lng, lost_at: lost.lost_at }; // same place and time: only the photo differs
+  const seeker = { ...lost, attrs: found.attrs, embedding: [1, 0] };
+  const candidate = (embedding) => ({ ...found, ...here, embedding });
+  const unit = (cos) => [cos, Math.sqrt(1 - cos * cos)]; // CLIP embeddings are normalized; cosine = dot product
+  const similar = compare(seeker, candidate(unit(0.76))); // calibrated as «фото похожи на 50%»
+  const different = compare(seeker, candidate(unit(0.55)));
+  const none = compare(seeker, candidate(null));
+  assert.ok(similar.score >= none.score, `${similar.score} >= ${none.score}`);
+  assert.ok(different.score < none.score, `${different.score} < ${none.score}`);
+  const neutral = none.signals.find((s) => s.key === 'photo');
+  assert.deepEqual([neutral.value, neutral.ok, neutral.text], [0.5, false, 'у одного объявления нет фото — сравнить по фото нельзя']);
+  // no photo on either side (imported posts between themselves): nothing to compare, the score is untouched
+  const bare = compare({ ...seeker, embedding: null }, candidate(null));
+  assert.equal(bare.signals.some((s) => s.key === 'photo'), false);
+  assert.equal(bare.score, 1);
+});
+
+test('demo: a found ad with a photo is not outranked by photo-less posts, and posts still notify', async () => {
+  const { runMatching } = await import('../src/index.js');
+  const { db } = await import('../src/db.js');
+  const { matchesFor } = await import('../src/routes/matches.js');
+  const { NOTIFY_THRESHOLD } = await import('../src/match.js');
+  const { seedDemo } = await import('../src/seed.js');
+  const { rmSync } = await import('node:fs');
+  try {
+    await seedDemo(runMatching);
+    const rex = db.prepare("SELECT * FROM ads WHERE title = 'Пропал пёс Рекс'").get();
+    const pairs = matchesFor(rex.id, rex.user_id);
+    const withPhoto = pairs.find((m) => m.other.title === 'Нашли рыжего пса у ТРЦ');
+    const posts = pairs.filter((m) => !m.other.photo && m.other.source !== 'lapka');
+    assert.ok(withPhoto && posts.length, pairs.map((m) => `${m.other.title} ${m.score}`).join('; '));
+    for (const p of posts) {
+      assert.ok(withPhoto.score >= p.score, `«${withPhoto.other.title}» ${withPhoto.score} >= «${p.other.title}» ${p.score}`);
+      assert.ok(p.score >= NOTIFY_THRESHOLD, `«${p.other.title}» ${p.score} still notifies`);
+    }
+  } finally {
+    for (const { photo } of db.prepare('SELECT photo FROM ads WHERE photo IS NOT NULL').all()) rmSync(new URL(`../uploads/${photo}`, import.meta.url), { force: true });
+  }
+});

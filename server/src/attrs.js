@@ -88,7 +88,7 @@ const MARKS = {
   white_chest: [['бел', 'груд'], ['бел', 'галстук'], ['бел', 'манишк']],
   white_paws: [['бел', 'лап'], ['бел', 'носоч'], ['бел', 'носк'], ['бел', 'тапоч']],
   spot: ['=пятно', '=пятном', '=пятна', '=пятнами', 'пятнышк'], // whole words: not "пятнадцать"
-  short_tail: [['купирован', 'хвост'], ['коротк', 'хвост'], ['без', 'хвост'], 'куцый', 'бобтейл'],
+  short_tail: [['купирован', 'хвост'], ['коротк', 'хвост'], ['без', 'хвост'], ['нет', 'хвост'], 'куцый', 'бобтейл'],
   limp: ['хрома', 'хромо', 'травм', 'перелом', 'трехлап'],
 };
 // Colour words describing these don't describe the coat: "рыжий кот с белой грудкой" is ginger, not white.
@@ -144,12 +144,29 @@ function colorHit(ws, i, stems) {
 }
 
 // "=word" means the whole word, anything else is a prefix.
+// "без ошейника", "не чипирован", "ошейника нет", "без жетона и ошейника": the mark is absent, not present.
+const NEG = new Set(['без', 'не', 'нет', 'ни']);
+function negated(ws, i) {
+  if (NEG.has(ws[i - 1])) return true;
+  if (['и', 'или', 'ни'].includes(ws[i - 1]) && [ws[i - 2], ws[i - 3]].some((w) => NEG.has(w))) return true; // "без жетона и ошейника"
+  return ws[i + 1] === 'нет' || (ws[i + 2] === 'нет' && !NEG.has(ws[i + 1]));
+}
+
+/** Word positions where a mark pattern matches and isn't negated. */
 function markHit(ws, pattern) {
-  if (typeof pattern === 'string') return pattern[0] === '=' ? ws.includes(pattern.slice(1)) : ws.some((w) => w.startsWith(norm(pattern)));
+  if (typeof pattern === 'string') {
+    const hit = (w) => (pattern[0] === '=' ? w === pattern.slice(1) : w.startsWith(norm(pattern)));
+    return ws.some((w, i) => hit(w) && !negated(ws, i));
+  }
   const [a, b] = pattern;
+  // "без хвоста" / "нет хвоста" is the short_tail mark itself, so a pair that starts with a negation isn't negated.
+  const isNeg = NEG.has(a);
   return ws.some((w, i) => {
     const next = ws[i + 1];
-    return next && ((w.startsWith(a) && next.startsWith(b)) || (w.startsWith(b) && next.startsWith(a)));
+    if (!next) return false;
+    if (w.startsWith(a) && next.startsWith(b)) return isNeg || !negated(ws, i);
+    if (w.startsWith(b) && next.startsWith(a)) return isNeg || !negated(ws, i);
+    return false;
   });
 }
 
@@ -179,14 +196,42 @@ const NOT_SPECIES = ['котор', 'кошел', 'кист', 'кисел'];
 const NOT_SUBJECT = new Set(['с', 'со', 'к', 'ко', 'от', 'без', 'как']);
 
 /** Species of the ad: the earliest animal word in the text, skipping ones after NOT_SUBJECT words. */
+const speciesOfWord = (w) => (starts(w, NOT_SPECIES) ? undefined
+  : Object.keys(SPECIES).find((k) => starts(w, SPECIES[k])) ?? Object.keys(KZ.species).find((k) => KZ.species[k].includes(w)));
+
 function mainSpecies(ws) {
   for (const [i, w] of ws.entries()) {
-    if (NOT_SUBJECT.has(ws[i - 1]) || starts(w, NOT_SPECIES)) continue;
-    const sp = Object.keys(SPECIES).find((k) => starts(w, SPECIES[k])) ?? Object.keys(KZ.species).find((k) => KZ.species[k].includes(w));
+    const sp = !NOT_SUBJECT.has(ws[i - 1]) && speciesOfWord(w);
+    if (sp) return sp;
+  }
+  // The only animal is inside such a phrase ("потерялся с собакой"): then it is the one.
+  for (const w of ws) {
+    const sp = speciesOfWord(w);
     if (sp) return sp;
   }
   // Two-word stems ("морская свинка") can't be matched word by word.
   return Object.keys(SPECIES).find((k) => SPECIES[k].some((st) => st.includes(' ') && ws.join(' ').includes(norm(st))));
+}
+
+/**
+ * "похож на маленькую собачку", "как маленький кот", "размером с кошку": words in such a phrase describe the
+ * other animal, so they don't give the size when that animal isn't the ad's species.
+ */
+function comparison(ws, species) {
+  const skip = new Set();
+  let asCat = false;
+  ws.forEach((w, t) => {
+    const start = w.startsWith('похож') ? (ws[t + 1] === 'на' ? t + 2 : t + 1)
+      : w === 'как' ? t + 1
+        : w.startsWith('размер') && (ws[t + 1] === 'с' || ws[t + 1] === 'со') ? t + 2 : -1;
+    if (start < 0) return;
+    const phrase = ws.slice(start, start + 3).map((x, j) => [start + j, x]);
+    const other = phrase.find(([, x]) => { const sp = speciesOfWord(x); return sp && sp !== species; });
+    if (!other) return;
+    for (const [j] of phrase) if (j <= other[0]) skip.add(j);
+    if (w.startsWith('размер') && speciesOfWord(other[1]) === 'cat') asCat = true;
+  });
+  return { skip, asCat };
 }
 
 export function extractFromText(text = '') {
@@ -200,8 +245,11 @@ export function extractFromText(text = '') {
     || ws.some((w) => (KZ.colors[k] ?? []).includes(w))
     || ws.some((w) => starts(w, COLOR_NOUNS[k] ?? [])));
   if (colors.length) attrs.colors = colors;
-  const size = SIZES.find(([, stems]) => hits(ws.filter((w) => !w.startsWith('среднеазиат')), stems)); // a breed, not a size
+  const cmp = comparison(ws, species);
+  const sizeWords = ws.filter((w, i) => !w.startsWith('среднеазиат') && !cmp.skip.has(i)); // a breed, not a size
+  const size = SIZES.find(([, stems]) => hits(sizeWords, stems));
   if (size) attrs.size = size[0];
+  else if (cmp.asCat) attrs.size = 0.5; // "размером с кошку" — a small dog
   const fur = Object.keys(FUR).find((k) => hits(ws, FUR[k]));
   if (fur) attrs.fur = fur;
 

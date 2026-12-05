@@ -48,8 +48,31 @@ function adFields(b, user, old) {
   };
 }
 
+const plainUrl = (u) => {
+  try {
+    const x = new URL(u);
+    for (const k of [...x.searchParams.keys()]) if (k.startsWith('utm_')) x.searchParams.delete(k);
+    return `${x.host}${x.pathname.replace(/\/+$/, '')}${x.search}`; // URL already lowercases the host; scheme and #hash dropped
+  } catch { return null; }
+};
+// Lowercase letters and digits only: emoji, #hashtags, spaces and punctuation don't make a post different.
+const plainText = (t) => (t ?? '').toLowerCase().replace(/#\S+/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+
+/** An active ad with the same post link, or (without a link) the same text in the last 30 days: { id, title } or null. */
+function duplicateOf({ source_url, description }) {
+  const url = source_url && plainUrl(source_url), text = plainText(description);
+  if (!url && !text) return null;
+  // shortcut: compares in memory against every active ad, add a normalized-key column when the catalog grows.
+  const rows = db.prepare("SELECT id, title, description, source_url, created_at FROM ads WHERE status = 'active' ORDER BY id").all();
+  const hit = rows.find((a) => (url ? a.source_url && plainUrl(a.source_url) === url
+    : a.created_at > now() - 30 * 864e5 && plainText(a.description) === text));
+  return hit ? { id: hit.id, title: hit.title } : null;
+}
+
 adsRouter.post('/ads', async (req, res) => {
   const ad = { ...adFields(req.body, req.user), user_id: req.user.id, created_at: now() };
+  const duplicate_of = ad.source !== 'lapka' && req.body.force !== true && duplicateOf(ad);
+  if (duplicate_of) return res.status(409).json({ error: 'Это объявление уже есть в каталоге', duplicate_of });
   ad.embedding = await embeddingFor(ad);
   const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at, district, source, source_url)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
@@ -95,7 +118,8 @@ adsRouter.get('/ads', (req, res) => {
 adsRouter.post('/import/parse', (req, res) => {
   const text = str(req.body.text, 5000, 'Текст объявления', true);
   const source = SOURCES.includes(req.body.source) ? req.body.source : undefined;
-  res.json({ draft: parseExternal(text, { source, source_url: sourceUrl(req.body.source_url) }) });
+  const draft = parseExternal(text, { source, source_url: sourceUrl(req.body.source_url) });
+  res.json({ draft, duplicate_of: duplicateOf(draft) });
 });
 
 adsRouter.get('/ads/:id', (req, res) => {

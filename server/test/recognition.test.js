@@ -120,6 +120,29 @@ test('Hugging Face CLIP: loads from server/.models, embeddings are sane, a dog p
   assert.ok(cosine(cat, tCat) > cosine(cat, tDog));
 });
 
+test('round 3: a negated mark is not a mark; "нет хвоста" is', () => {
+  assert.deepEqual(extractFromText('серый кот, без ошейника'), { species: 'cat', colors: ['gray'] });
+  assert.deepEqual(extractFromText('пропал кот, не чипирован, без жетона'), { species: 'cat' });
+  assert.equal(extractFromText('без жетона и ошейника').marks, undefined);
+  assert.equal(extractFromText('ошейника нет').marks, undefined);
+  assert.deepEqual(extractFromText('кот, ошейник есть, жетона нет').marks, ['collar']);
+  assert.deepEqual(extractFromText('без проблем, ошейник красный').marks, ['collar']); // "без" belongs to another word
+  for (const t of ['нет хвоста', 'хвоста нет', 'без хвоста']) assert.deepEqual(extractFromText(t).marks, ['short_tail'], t);
+});
+
+test('round 3: the only animal counts even after a preposition; round 2 cases still hold', () => {
+  assert.equal(extractFromText('потерялся с собакой').species, 'dog');
+  assert.equal(extractFromText('собака, ладит с кошками').species, 'dog');
+  assert.equal(extractFromText('кошка, не боится собак').species, 'cat');
+  assert.equal(extractFromText('кот как хаски').species, 'cat');
+});
+
+test('round 3: size words in a comparison with another animal are not the size', () => {
+  assert.deepEqual(extractFromText('Пропал кот! Похож на маленькую собачку'), { species: 'cat' });
+  assert.equal(extractFromText('маленький кот, похож на собаку').size, 0); // the size is outside the comparison
+  assert.equal(extractFromText('собака размером с кошку').size, 0.5);
+});
+
 test('validAttrs keeps only contract keys and values; mergeAttrs unions marks', () => {
   assert.deepEqual(
     validAttrs({ species: 'cat', breed: 'husky', colors: ['ginger', 'pink', 'ginger'], marks: ['collar', 'x'], age: 'old', size: 3, extra: 1 }),

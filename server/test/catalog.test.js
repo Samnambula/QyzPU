@@ -111,6 +111,21 @@ test('API: external ads, district/source filters, import parse, demo posts', asy
     assert.equal(parsed.status, 200);
     assert.deepEqual([parsed.body.draft.category, parsed.body.draft.source, parsed.body.draft.district], ['found', 'telegram', 'almaly']);
     assert.equal((await call('/import/parse', { text: 'x', source_url: 'javascript:alert(1)' }, owner.token)).status, 400);
+    assert.equal(parsed.body.duplicate_of, null);
+
+    // one post, one ad: the same link (utm, #, trailing slash, host case) or, without a link, the same text
+    const again = { category: 'found', title: 'Найден рыжий пёс', source: 'olx', source_url: 'https://WWW.olx.kz/d/obyavlenie/demo/?utm_source=x#top' };
+    const dup = await call('/ads', again, owner.token);
+    assert.deepEqual([dup.status, dup.body.duplicate_of], [409, { id: ext.body.id, title: 'Найден рыжий пёс' }]);
+    const forced = await call('/ads', { ...again, force: true }, owner.token);
+    assert.equal(forced.status, 201);
+    await call(`/ads/${forced.body.id}`, null, owner.token, 'DELETE');
+    const wa = (await call('/ads', { category: 'found', title: 'Щенок', description: '🐶 Нашли щенка у Арбата!!! #алматы', source: 'whatsapp' }, mover.token)).body;
+    const same = { text: 'нашли щенка у арбата 🐾🐾 #lapka', source: 'whatsapp' };
+    assert.equal((await call('/import/parse', same, owner.token)).body.duplicate_of.id, wa.id);
+    assert.equal((await call('/ads', { category: 'found', title: 'Щенок', description: same.text, source: 'whatsapp' }, owner.token)).status, 409);
+    await call(`/ads/${wa.id}`, { status: 'closed' }, mover.token, 'PATCH');
+    assert.equal((await call('/import/parse', same, owner.token)).body.duplicate_of, null); // a closed ad isn't a duplicate
 
     // demo: posts from other platforms are imported once, and one of them is among the matches of Аня's «Пропал пёс Рекс»
     await seedDemo(runMatching);
