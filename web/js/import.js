@@ -1,5 +1,5 @@
 import { api, CATEGORY, districtShort, photoUrl, PLATFORMS } from './api.js';
-import { $, attempt, bindChips, chips, chipValue, html, icon, mountAttrs, render, toast } from './ui.js';
+import { $, attempt, bindChips, chips, chipValue, citySelect, html, icon, mountAttrs, render, toast } from './ui.js';
 
 // «Добавить с другой площадки» (mobile: app/import.tsx). Parse: POST /api/import/parse (contract §4.4), save: POST /api/ads.
 const CATEGORIES = Object.fromEntries(Object.entries(CATEGORY).map(([k, v]) => [k, v.short]));
@@ -18,7 +18,8 @@ export async function importPage(root) {
     if (!d || !g) return;
     Object.assign(d, {
       category: chipValue(g, 'category') ?? null, title: g.title.value, description: g.description.value, phone: g.phone.value,
-      address: g.address.value, district: chipValue(g, 'district') ?? null, attrs: attrsUi.get(),
+      address: g.address.value, city: g.city.value || null, attrs: attrsUi.get(),
+      district: g.city.value === 'almaty' ? chipValue(g, 'district') ?? null : null, // districts are Almaty's
     });
     if (g.lost_at?.value) d.lost_at = new Date(g.lost_at.value).getTime();
   };
@@ -56,7 +57,8 @@ export async function importPage(root) {
         <input id="imp-phone" name="phone" type="tel" value="${d.phone ?? ''}" placeholder="Нет в тексте — свяжутся по ссылке">
         ${dated ? html`<label class="label" for="imp-date">${d.category === 'lost' ? 'Когда потерялся' : 'Когда нашли'}</label>
           <input id="imp-date" name="lost_at" type="datetime-local" value="${localInput(d.lost_at ?? Date.now())}" max="${localInput(Date.now())}">` : ''}
-        <label class="label">Район</label>${chips('district', districtShort, d.district)}
+        <label class="label">Город</label>${citySelect('city', d.city ?? '', { empty: 'Не указан' })}
+        <div data-districts ${d.city === 'almaty' ? '' : 'hidden'}><label class="label">Район Алматы</label>${chips('district', districtShort, d.district)}</div>
         <label class="label" for="imp-addr">Адрес или ориентир</label>
         <input id="imp-addr" name="address" maxlength="200" value="${d.address ?? ''}" placeholder="ул. Розыбакиева, у ТРЦ">
         <div class="attrs-box"></div>
@@ -92,6 +94,7 @@ export async function importPage(root) {
     // The date field appears only for lost/found, so a category change redraws the form.
     bindChips($('[data-chips="category"]', form), () => { sync(); draw(); });
     bindChips($('[data-chips="district"]', form));
+    form.city.onchange = () => { $('[data-districts]', form).hidden = form.city.value !== 'almaty'; };
 
     const file = $('[name=photo]', form);
     file.onchange = async () => {

@@ -44,6 +44,14 @@ test('integration: demo pair seen from both sides, external posts, import, conta
     assert.equal(back.side, 'finder');
     assert.equal(back.other.id, rex.id);
 
+    // guests read the catalog (web) but never get the owners' phones; anything else needs signing in
+    const asGuest = (await call(`/ads/${rex.id}`)).body;
+    assert.deepEqual([asGuest.title, asGuest.phone], ['Пропал пёс Рекс', null]);
+    assert.ok((await call('/ads')).body.every((a) => a.phone === null));
+    assert.ok((await call(`/ads/${pair.other.id}/similar`)).body.results.every((r) => r.ad.phone === null));
+    assert.equal(rex.phone, '+77000000001'); // signed in: the phone is there
+    assert.equal((await call('/matches')).status, 401);
+
     // round 2 (David): each side decides for itself, and the owner's edit doesn't forget the finder's «Не он» (Beka's seam)
     assert.equal((await call(`/matches/${pair.id}`, { status: 'rejected' }, erlan)).status, 200);
     assert.equal((await call(`/ads/${rex.id}`, null, anya)).body.matches.find((m) => m.id === pair.id).other_status, 'rejected');

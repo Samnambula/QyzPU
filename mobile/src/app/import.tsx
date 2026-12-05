@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { AttrEditor, Chips } from '@/components/AttrEditor';
+import { CityPicker } from '@/components/CityPicker';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ALMATY, MapView } from '@/components/MapView';
 import { Ad, api, Attrs, Category, photoForm } from '@/lib/api';
@@ -15,7 +16,7 @@ import { C, CATEGORY, s } from '@/lib/ui';
 // Answer of POST /api/import/parse (docs/team/CONTRACT.md §4.4).
 type Draft = {
   category: Category | null; title: string; description: string; phone: string | null; lost_at: number | null;
-  district: string | null; address: string | null; attrs: Attrs; source: string; source_url: string | null;
+  district: string | null; city: string | null; address: string | null; attrs: Attrs; source: string; source_url: string | null;
 };
 
 const PLATFORMS = Object.fromEntries(Object.entries(SOURCE).filter(([k]) => k !== 'lapka').map(([k, v]) => [k, v.short]));
@@ -128,8 +129,15 @@ export default function Import() {
               <DateTimeField value={date} onChange={setDate} />
             </>
           )}
-          <Text style={s.label}>Район</Text>
-          <Chips options={districtShort} value={d.district ?? undefined} onChange={(v: string) => set({ district: d.district === v ? null : v })} />
+          <Text style={s.label}>Город</Text>
+          {/* Districts are Almaty's: another city drops the district */}
+          <CityPicker value={d.city} empty="Не указан" onChange={(city) => set({ city, district: city === 'almaty' ? d.district : null })} />
+          {d.city === 'almaty' && (
+            <>
+              <Text style={s.label}>Район Алматы</Text>
+              <Chips options={districtShort} value={d.district ?? undefined} onChange={(v: string) => set({ district: d.district === v ? null : v })} />
+            </>
+          )}
           <Text style={s.label}>Где видели — нажмите на карту</Text>
           <View style={{ height: 240, borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: C.line }}>
             <MapView pick={point} onPick={setPoint} center={point ?? ALMATY} />

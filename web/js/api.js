@@ -1,11 +1,13 @@
 // Same API as mobile/src/lib/api.ts. The web app is served by the API server itself, so paths are same-origin.
-// shortcut: token sits in localStorage (needs strict escaping, see html() in ui.js); move to an httpOnly cookie if the web app goes public.
-let token = localStorage.getItem('token');
+// The session lives in an HttpOnly cookie the server sets on sign-in: page scripts never see it, the browser sends it.
+let signedIn = false;
+export const setSignedIn = (v) => { signedIn = v; };
 
-export const getToken = () => token;
-export function setToken(t) {
-  token = t;
-  if (t) localStorage.setItem('token', t); else localStorage.removeItem('token');
+// Before the cookie, the token sat in localStorage: revoke that session on the server once and forget it.
+const legacy = localStorage.getItem('token');
+if (legacy) {
+  localStorage.removeItem('token');
+  fetch('/api/auth/logout', { method: 'POST', headers: { authorization: `Bearer ${legacy}`, 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
 }
 
 export const photoUrl = (photo) => (photo ? `/uploads/${encodeURIComponent(photo)}` : null);
@@ -14,11 +16,13 @@ export const photoUrl = (photo) => (photo ? `/uploads/${encodeURIComponent(photo
 export async function api(path, { method, body, form } = {}) {
   const res = await fetch(`/api${path}`, {
     method: method ?? (body || form ? 'POST' : 'GET'),
-    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: body ? { 'content-type': 'application/json' } : {},
+    credentials: 'same-origin', // sends the session cookie
     body: form ?? (body ? JSON.stringify(body) : undefined),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && token) { setToken(null); location.hash = '#/login'; }
+  // The session ended (expired, signed out elsewhere, blocked): reload as a guest on the sign-in page.
+  if (res.status === 401 && signedIn) { signedIn = false; location.hash = '#/login'; location.reload(); }
   if (!res.ok) throw Object.assign(new Error(data.error ?? `Ошибка ${res.status}`), { data, status: res.status });
   return data;
 }
@@ -79,6 +83,31 @@ export const DISTRICT = {
   nauryzbay: { name: 'Наурызбайский район', short: 'Наурызбайский' },
   turksib: { name: 'Турксибский район', short: 'Турксибский' },
 };
+// All 90 cities of Kazakhstan by region: must mirror server/src/catalog.js CITY_REGIONS (a server test checks it).
+export const CITY_REGIONS = [
+  ['Города республиканского значения', { almaty: 'Алматы', astana: 'Астана', shymkent: 'Шымкент' }],
+  ['Абайская область', { ayagoz: 'Аягоз', kurchatov: 'Курчатов', semey: 'Семей', shar: 'Шар' }],
+  ['Акмолинская область', { akkol: 'Акколь', atbasar: 'Атбасар', derzhavinsk: 'Державинск', ereymentau: 'Ерейментау', esil: 'Есиль', kokshetau: 'Кокшетау', kosshy: 'Косшы', makinsk: 'Макинск', stepnogorsk: 'Степногорск', stepnyak: 'Степняк', shchuchinsk: 'Щучинск' }],
+  ['Актюбинская область', { aktobe: 'Актобе', alga: 'Алга', zhem: 'Жем', kandyagash: 'Кандыагаш', temir: 'Темир', khromtau: 'Хромтау', shalkar: 'Шалкар', emba: 'Эмба' }],
+  ['Алматинская область', { alatau: 'Алатау', esik: 'Есик', kaskelen: 'Каскелен', konaev: 'Конаев', talgar: 'Талгар' }],
+  ['Атырауская область', { atyrau: 'Атырау', kulsary: 'Кулсары' }],
+  ['Восточно-Казахстанская область', { altay: 'Алтай', zaysan: 'Зайсан', ridder: 'Риддер', serebryansk: 'Серебрянск', shemonaikha: 'Шемонаиха', ust_kamenogorsk: 'Усть-Каменогорск' }],
+  ['Жамбылская область', { zhanatas: 'Жанатас', karatau: 'Каратау', taraz: 'Тараз', shu: 'Шу' }],
+  ['Жетысуская область', { zharkent: 'Жаркент', sarkand: 'Сарканд', taldykorgan: 'Талдыкорган', tekeli: 'Текели', usharal: 'Ушарал', ushtobe: 'Уштобе' }],
+  ['Западно-Казахстанская область', { aksay: 'Аксай', uralsk: 'Уральск' }],
+  ['Карагандинская область', { abay: 'Абай', balkhash: 'Балхаш', karaganda: 'Караганды', karkaralinsk: 'Каркаралинск', priozersk: 'Приозёрск', saran: 'Сарань', temirtau: 'Темиртау', shakhtinsk: 'Шахтинск' }],
+  ['Костанайская область', { arkalyk: 'Аркалык', zhitikara: 'Житикара', kostanay: 'Костанай', lisakovsk: 'Лисаковск', rudny: 'Рудный', tobyl: 'Тобыл' }],
+  ['Кызылординская область', { aral: 'Арал', baikonyr: 'Байконыр', kazalinsk: 'Казалинск', kyzylorda: 'Кызылорда' }],
+  ['Мангистауская область', { aktau: 'Актау', zhanaozen: 'Жанаозен', fort_shevchenko: 'Форт-Шевченко' }],
+  ['Павлодарская область', { aksu: 'Аксу', pavlodar: 'Павлодар', ekibastuz: 'Экибастуз' }],
+  ['Северо-Казахстанская область', { bulaevo: 'Булаево', mamlyutka: 'Мамлютка', petropavlovsk: 'Петропавловск', sergeevka: 'Сергеевка', tayynsha: 'Тайынша' }],
+  ['Туркестанская область', { arys: 'Арыс', zhetysay: 'Жетысай', kentau: 'Кентау', lenger: 'Ленгер', saryagash: 'Сарыагаш', shardara: 'Шардара', turkestan: 'Туркестан' }],
+  ['Улытауская область', { zhezkazgan: 'Жезказган', karazhal: 'Каражал', satpaev: 'Сатпаев' }],
+];
+/** key → name of every city. */
+export const CITIES = Object.assign({}, ...CITY_REGIONS.map(([, c]) => c));
+/** The profile keeps the city as its name («Алматы»); ads keep the key. */
+export const cityKey = (name) => Object.keys(CITIES).find((k) => CITIES[k].toLowerCase() === String(name ?? '').trim().toLowerCase()) ?? null;
 export const districtShort = Object.fromEntries(Object.entries(DISTRICT).map(([k, v]) => [k, v.short]));
 
 export const SOURCE = {

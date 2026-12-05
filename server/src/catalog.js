@@ -14,6 +14,52 @@ export const DISTRICTS = {
   turksib: { name: 'Турксибский район', stem: 'турксиб' },
 };
 
+// All 90 cities of Kazakhstan by region (stat.gov.kz: 90 cities as of 2026; names as in ru.wikipedia «Список городов
+// Казахстана», incl. Алатау 2024, Косшы 2021, Тобыл 2020). Clients mirror this list (web/js/api.js, mobile/src/lib/catalog.ts).
+export const CITY_REGIONS = [
+  ['Города республиканского значения', { almaty: 'Алматы', astana: 'Астана', shymkent: 'Шымкент' }],
+  ['Абайская область', { ayagoz: 'Аягоз', kurchatov: 'Курчатов', semey: 'Семей', shar: 'Шар' }],
+  ['Акмолинская область', {
+    akkol: 'Акколь', atbasar: 'Атбасар', derzhavinsk: 'Державинск', ereymentau: 'Ерейментау', esil: 'Есиль', kokshetau: 'Кокшетау',
+    kosshy: 'Косшы', makinsk: 'Макинск', stepnogorsk: 'Степногорск', stepnyak: 'Степняк', shchuchinsk: 'Щучинск',
+  }],
+  ['Актюбинская область', { aktobe: 'Актобе', alga: 'Алга', zhem: 'Жем', kandyagash: 'Кандыагаш', temir: 'Темир', khromtau: 'Хромтау', shalkar: 'Шалкар', emba: 'Эмба' }],
+  ['Алматинская область', { alatau: 'Алатау', esik: 'Есик', kaskelen: 'Каскелен', konaev: 'Конаев', talgar: 'Талгар' }],
+  ['Атырауская область', { atyrau: 'Атырау', kulsary: 'Кулсары' }],
+  ['Восточно-Казахстанская область', { altay: 'Алтай', zaysan: 'Зайсан', ridder: 'Риддер', serebryansk: 'Серебрянск', shemonaikha: 'Шемонаиха', ust_kamenogorsk: 'Усть-Каменогорск' }],
+  ['Жамбылская область', { zhanatas: 'Жанатас', karatau: 'Каратау', taraz: 'Тараз', shu: 'Шу' }],
+  ['Жетысуская область', { zharkent: 'Жаркент', sarkand: 'Сарканд', taldykorgan: 'Талдыкорган', tekeli: 'Текели', usharal: 'Ушарал', ushtobe: 'Уштобе' }],
+  ['Западно-Казахстанская область', { aksay: 'Аксай', uralsk: 'Уральск' }],
+  ['Карагандинская область', {
+    abay: 'Абай', balkhash: 'Балхаш', karaganda: 'Караганды', karkaralinsk: 'Каркаралинск', priozersk: 'Приозёрск', saran: 'Сарань',
+    temirtau: 'Темиртау', shakhtinsk: 'Шахтинск',
+  }],
+  ['Костанайская область', { arkalyk: 'Аркалык', zhitikara: 'Житикара', kostanay: 'Костанай', lisakovsk: 'Лисаковск', rudny: 'Рудный', tobyl: 'Тобыл' }],
+  ['Кызылординская область', { aral: 'Арал', baikonyr: 'Байконыр', kazalinsk: 'Казалинск', kyzylorda: 'Кызылорда' }],
+  ['Мангистауская область', { aktau: 'Актау', zhanaozen: 'Жанаозен', fort_shevchenko: 'Форт-Шевченко' }],
+  ['Павлодарская область', { aksu: 'Аксу', pavlodar: 'Павлодар', ekibastuz: 'Экибастуз' }],
+  ['Северо-Казахстанская область', { bulaevo: 'Булаево', mamlyutka: 'Мамлютка', petropavlovsk: 'Петропавловск', sergeevka: 'Сергеевка', tayynsha: 'Тайынша' }],
+  ['Туркестанская область', { arys: 'Арыс', zhetysay: 'Жетысай', kentau: 'Кентау', lenger: 'Ленгер', saryagash: 'Сарыагаш', shardara: 'Шардара', turkestan: 'Туркестан' }],
+  ['Улытауская область', { zhezkazgan: 'Жезказган', karazhal: 'Каражал', satpaev: 'Сатпаев' }],
+];
+/** key → name of every city. */
+export const CITIES = Object.assign({}, ...CITY_REGIONS.map(([, c]) => c));
+
+/**
+ * Explicit key → an Almaty district means Almaty → null. Never guessed from text: Almaty streets and microdistricts
+ * share names with towns («мкр Аксай», «ул. Конаева», «мкр Каратау») and would put the ad in another city.
+ */
+export const cityOf = ({ city, district } = {}) => (CITIES[city] ? city : DISTRICTS[district] ? 'almaty' : null);
+
+/**
+ * City of an ad (key of CITIES, null = unknown). Defaults to Almaty: ads made while «Лапка» was Almaty-only, and inserts
+ * that don't name a city (demo seed); the API always writes it explicitly. db is passed in, as for fillDistricts.
+ */
+export function addCityColumn(db) {
+  if (db.prepare('PRAGMA table_info(ads)').all().some((c) => c.name === 'city')) return;
+  db.exec("ALTER TABLE ads ADD COLUMN city TEXT DEFAULT 'almaty'");
+}
+
 // District boundaries from OpenStreetMap (ODbL), simplified; source and date are in the file.
 const BOUNDS = JSON.parse(readFileSync(new URL('../almaty-districts.json', import.meta.url), 'utf8')).districts;
 // Neighbouring polygons were simplified separately, so their shared border has slivers up to ~20 m wide.

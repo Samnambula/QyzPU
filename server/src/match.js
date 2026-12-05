@@ -3,6 +3,7 @@
 // A photo on one side only counts as neutral (0.5): otherwise leaving the photo out would score higher.
 import { cosine } from './ai.js';
 import { RU } from './attrs.js';
+import { CITIES } from './catalog.js';
 
 // Which category an ad is matched against.
 export const COUNTERPART = { lost: 'found', found: 'lost', adopt_wish: 'rehome', rehome: 'adopt_wish' };
@@ -50,7 +51,11 @@ function photoScore(ea, eb, fromText) {
 }
 
 function placeScore(a, b) {
-  if (a.lat == null || b.lat == null) return null;
+  if (a.lat == null || b.lat == null) {
+    // No point on the map (typical for moved posts), but the cities are known and differ: that's far apart.
+    if (a.city && b.city && a.city !== b.city) return { value: 0, reason: `разные города: ${CITIES[a.city] ?? a.city} и ${CITIES[b.city] ?? b.city}` };
+    return null;
+  }
   const km = haversineKm(a, b);
   const value = km <= 1 ? 1 : Math.max(0, 1 - (km - 1) / 14);
   return { value, reason: km < 1 ? `рядом: ${Math.round(km * 1000)} м` : `расстояние ${km.toFixed(1)} км` };

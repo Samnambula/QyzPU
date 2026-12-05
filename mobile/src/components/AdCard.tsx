@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { Ad, photoUrl } from '@/lib/api';
-import { DISTRICT, isExternal, SOURCE } from '@/lib/catalog';
+import { CITIES, DISTRICT, isExternal, SOURCE } from '@/lib/catalog';
 import { ago, attrsText, C, CATEGORY, money, s } from '@/lib/ui';
 
 export function CategoryBadge({ category }: { category: Ad['category'] }) {
@@ -50,7 +50,7 @@ export function AdCard({ ad, right }: { ad: Ad; right?: React.ReactNode }) {
         <Text style={s.h2} numberOfLines={2}>{ad.title}</Text>
         {!!attrsText(ad.attrs) && <Text style={s.muted} numberOfLines={1}>{attrsText(ad.attrs)}</Text>}
         <Text style={s.muted} numberOfLines={1}>
-          {[(ad.district && DISTRICT[ad.district]?.short) || ad.address, ago(ad.lost_at ?? ad.created_at)].filter(Boolean).join(' · ')}
+          {[[ad.city && CITIES[ad.city], (ad.district && DISTRICT[ad.district]?.short) || ad.address].filter(Boolean).join(', '), ago(ad.lost_at ?? ad.created_at)].filter(Boolean).join(' · ')}
         </Text>
         {!!ad.reward && <Text style={{ color: C.primary, fontWeight: '700' }}>Награда {money(ad.reward)}</Text>}
       </View>

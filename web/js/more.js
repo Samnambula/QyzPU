@@ -161,14 +161,16 @@ const SECTIONS = [
   ['Как мы защищаем данные', [
     'Вход по паролю (хранится как хэш scrypt) или по одноразовому коду из SMS; код хранится в виде хэша и действует 5 минут.',
     'Сессии хранятся в виде хэшей; кнопка «Выйти» завершает сессию на сервере.',
+    'На сайте вход хранится в защищённой cookie: скрипты страницы её не видят, а другие сайты не могут отправить её вместо вас.',
     'Сообщения в чатах шифруются на сервере (AES-256-GCM).',
     'Ссылки на файлы случайные, их нельзя подобрать.',
     'Число попыток входа и запросов ограничено.',
   ]],
   ['Cookie и локальное хранилище', [
     'Сервис не использует рекламные и аналитические cookie.',
-    'В браузере хранятся только токен входа, отметка о вашем согласии и настройка меню.',
-    'Они нужны, чтобы не входить заново при каждом посещении.',
+    'Сайт ставит одну cookie — lapka_session: в ней хранится вход, она живёт 30 дней или до нажатия «Выйти».',
+    'В локальном хранилище браузера — только отметки о вашем согласии и о том, что вы прочли уведомление о cookie.',
+    'Это нужно, чтобы не входить заново при каждом посещении.',
     'Удалить их можно, выйдя из аккаунта или очистив данные сайта в браузере.',
   ]],
   ['Сроки хранения', ['Объявления — пока вы их не закроете или не удалите аккаунт.', 'Коды из SMS — 5 минут.', 'Сессии входа — 30 дней.']],
@@ -204,9 +206,22 @@ const RULES = [
   'Встречайтесь в людных местах и сообщайте о подозрительных сообщениях.',
 ];
 export const CONSENT_KEY = 'consent_v1';
+const COOKIE_NOTICE_KEY = 'cookie_notice_v1';
+
+/** Notice for visitors who haven't consented yet: the site sets only one strictly necessary cookie (sign-in), so it informs, not asks. */
+export function cookieNotice() {
+  if (localStorage.getItem(COOKIE_NOTICE_KEY) || localStorage.getItem(CONSENT_KEY) || $('.cookie-notice')) return;
+  const box = Object.assign(document.createElement('div'), { className: 'cookie-notice card', role: 'region' });
+  box.setAttribute('aria-label', 'Уведомление о cookie');
+  render(box, html`<span>Мы используем только необходимые cookie — для входа и работы сайта, без рекламы и трекинга. Подробнее — в <a href="#/privacy">политике конфиденциальности</a>.</span>
+    <button class="btn">Понятно</button>`);
+  $('button', box).onclick = () => { localStorage.setItem(COOKIE_NOTICE_KEY, String(Date.now())); box.remove(); };
+  document.body.append(box);
+}
 
 export function welcome(onAccept) {
   document.body.innerHTML = String(html`<div class="auth"><div class="card auth-card wide-card">
+    <a class="muted small" href="#/ads">← Вернуться к объявлениям</a>
     <img class="auth-logo" src="/logo.png" alt="Логотип Лапки"><h1>Добро пожаловать в Лапку</h1>
     <div class="rules"><b>Берегите свои личные данные</b><ul>${RULES.map((r) => html`<li>${r}</li>`)}</ul></div>
     <label class="check"><input type="checkbox" name="privacy"> <span>Я ознакомлен(а) с <a href="#/privacy" target="_blank">Политикой конфиденциальности</a> и согласен(на) на обработку моих персональных данных.</span></label>

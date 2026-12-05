@@ -78,6 +78,16 @@ test('API: finder sees and confirms the pair; external ads give a contact instea
     assert.equal(res.chat_id, undefined);
     assert.deepEqual(res.contact, { phone: '+77770000000', source: 'olx', source_url: 'https://olx.kz/1' });
 
+    // guests (no token) read the catalog; their view of an ad has no owner data; anything else still needs sign-in
+    const guest = (path, init) => fetch(base + path, init);
+    assert.equal((await guest('/ads')).status, 200);
+    assert.equal((await guest(`/ads/${lostAd.id}/similar`)).status, 200);
+    const seen = await (await guest(`/ads/${lostAd.id}`)).json();
+    assert.deepEqual([seen.id, seen.own, seen.matches], [lostAd.id, false, []]);
+    for (const p of ['/me', '/matches', '/chats', '/notifications']) assert.equal((await guest(p)).status, 401, p);
+    assert.equal((await guest('/ads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+    assert.equal((await guest('/ads', { headers: { authorization: 'Bearer wrong' } })).status, 401); // a bad token is not a guest
+
     // reject hides the pair for the side that rejected, «Вернуть» brings it back
     await call(`/matches/${ext.id}`, { status: 'rejected' }, a.token);
     assert.equal((await call('/matches?status=rejected', null, a.token)).body.length, 1);
@@ -169,5 +179,78 @@ test('demo: a found ad with a photo is not outranked by photo-less posts, and po
     }
   } finally {
     for (const { photo } of db.prepare('SELECT photo FROM ads WHERE photo IS NOT NULL').all()) rmSync(new URL(`../uploads/${photo}`, import.meta.url), { force: true });
+  }
+});
+
+test('cities: all 90, never guessed from text, saved on ads, filtered; different cities without a map point don\'t match on place', async () => {
+  const { CITIES, cityOf } = await import('../src/catalog.js');
+  assert.equal(Object.keys(CITIES).length, 90); // stat.gov.kz: 90 cities in Kazakhstan
+  // web and mobile keep their own copy of the list (like districts): every city, same key and name, nothing extra
+  const { readFileSync } = await import('node:fs');
+  for (const file of ['../../web/js/api.js', '../../mobile/src/lib/catalog.ts']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const block = src.slice(src.indexOf('CITY_REGIONS'), src.indexOf('];', src.indexOf('CITY_REGIONS')));
+    const copy = Object.fromEntries([...block.matchAll(/(\w+): '([^']+)'/g)].map(([, k, n]) => [k, n]));
+    assert.deepEqual(copy, CITIES, file);
+  }
+  assert.equal(cityOf({ district: 'medeu' }), 'almaty');
+  assert.equal(cityOf({ city: 'astana', district: 'medeu' }), 'astana');
+  assert.equal(cityOf({}), null);
+
+  const lost = { category: 'lost', attrs: { species: 'cat', colors: ['black'] }, lost_at: 0 };
+  const far = compare({ ...lost, city: 'astana' }, { ...lost, category: 'found', city: 'almaty' });
+  assert.deepEqual(far.signals.find((s) => s.key === 'place'), { key: 'place', value: 0, weight: 0.15, ok: false, text: 'разные города: Астана и Алматы' });
+  assert.equal(compare({ ...lost, city: 'almaty' }, { ...lost, category: 'found', city: 'almaty' }).signals.some((s) => s.key === 'place'), false);
+
+  const { default: app } = await import('../src/index.js');
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const call = async (path, body, token, method) => {
+    const r = await fetch(base + path, { method: method ?? (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const reg = await call('/auth/register', { name: 'Айгерим', phone: '+77075556677', email: 'aigerim@test.kz', password: 'Rex-is-home-42', consent: true });
+    const { token } = (await call('/auth/register/verify', { phone: '+77075556677', phone_code: reg.body.dev_phone_code, email_code: reg.body.dev_email_code })).body;
+    const astana = await call('/ads', { category: 'lost', title: 'Пропала кошка', city: 'astana', district: 'medeu', lost_at: Date.now() }, token);
+    assert.equal(astana.status, 201);
+    assert.deepEqual([astana.body.city, astana.body.district], ['astana', null]); // districts belong to Almaty only
+    const almaty = (await call('/ads', { category: 'lost', title: 'Пропал пёс', district: 'medeu', lost_at: Date.now() }, token)).body;
+    assert.deepEqual([almaty.city, almaty.district], ['almaty', 'medeu']); // no city given: the district says Almaty
+    assert.equal((await call('/ads', { category: 'lost', title: 'x', city: 'paris' }, token)).status, 400);
+    const listed = (await call('/ads?city=astana', null, token)).body;
+    assert.ok(listed.length && listed.every((a) => a.city === 'astana'));
+    const edited = await call(`/ads/${astana.body.id}`, { category: 'lost', title: 'Пропала кошка', city: 'karaganda' }, token, 'PUT');
+    assert.equal(edited.body.city, 'karaganda');
+    // «мкр Аксай» is in Almaty, not the town Аксай: a draft starts in Almaty and the person picks another city
+    const { draft } = (await call('/import/parse', { text: 'Нашли рыжую собаку, мкр Аксай-4. Звоните +7 701 111 22 33' }, token)).body;
+    assert.equal(draft.city, 'almaty');
+    assert.equal((await call('/ads', { category: 'found', title: 'Нашли собаку', source: 'whatsapp' }, token)).body.city, 'almaty');
+  } finally {
+    server.close();
+  }
+});
+
+test('web session in an HttpOnly cookie: set on sign-in, enough on its own, cleared on logout; a stale one reads as a guest', async () => {
+  const { default: app } = await import('../src/index.js');
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const post = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  try {
+    const reg = await (await post('/auth/register', { name: 'Дана', phone: '+77087778899', email: 'dana@test.kz', password: 'Rex-is-home-42', consent: true })).json();
+    const signedIn = await post('/auth/register/verify', { phone: '+77087778899', phone_code: reg.dev_phone_code, email_code: reg.dev_email_code });
+    const setCookie = signedIn.headers.get('set-cookie');
+    assert.match(setCookie, /^lapka_session=[0-9a-f]{64}; HttpOnly; SameSite=Lax; Path=\/api; Max-Age=2592000$/);
+    const { token } = await signedIn.json(); // the mobile app still gets the token
+    const cookie = setCookie.split(';')[0];
+    assert.equal(cookie, `lapka_session=${token}`);
+    assert.equal((await fetch(`${base}/me`, { headers: { cookie } })).status, 200); // the cookie alone signs in
+    const out = await post('/auth/logout', {}, { cookie });
+    assert.match(out.headers.get('set-cookie'), /^lapka_session=; HttpOnly; SameSite=Lax; Path=\/api; Max-Age=0$/);
+    assert.equal((await fetch(`${base}/me`, { headers: { cookie } })).status, 401);
+    assert.equal((await fetch(`${base}/ads`, { headers: { cookie } })).status, 200); // stale cookie: still a guest for reading
+    assert.equal((await post('/ads', { category: 'lost', title: 'x' }, { cookie })).status, 401);
+  } finally {
+    server.close();
   }
 });

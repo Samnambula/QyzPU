@@ -44,6 +44,7 @@ export default function Feed() {
     const p: Record<string, string> = {};
     if (f.category !== 'all') p.category = f.category;
     if (query) p.q = query;
+    if (f.city) p.city = f.city;
     if (f.district) p.district = f.district;
     if (f.source !== 'all') p.source = f.source;
     if (f.species) p.species = f.species;

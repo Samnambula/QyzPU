@@ -91,5 +91,7 @@ export function adFromRow(r) {
   return { ...r, attrs: JSON.parse(r.attrs), embedding: r.embedding ? JSON.parse(r.embedding) : null };
 }
 export const publicAd = ({ embedding, ...ad }) => ad;
+/** For whoever reads the catalog: guests (not signed in) get no owners' phones, so bots can't collect them. */
+export const adFor = (user) => (ad) => (user?.id ? publicAd(ad) : { ...publicAd(ad), phone: null });
 /** Never send token columns or internal fields to clients. */
 export const publicUser = (u) => u && { id: u.id, name: u.name, phone: u.phone, email: u.email ?? null, city: u.city, role: u.role ?? 'user' };

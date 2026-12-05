@@ -70,13 +70,15 @@ export function parseExternal(text, { source, source_url } = {}, now = Date.now(
   // A real title has at least two words: skips "СРОЧНО!!!" and "Репост!".
   const title = lines.find((l) => (l.match(/\p{L}{2,}/gu) ?? []).length >= 2) ?? lines.find(Boolean) ?? 'Объявление с другой площадки';
   const address = text.match(ADDRESS)?.[0];
+  const district = districtOf({ address: text });
   return {
     category: category(t),
     title: shortTitle(title),
     description: text.trim().slice(0, 3000),
     phone: phone(text),
     lost_at: lostAt(t, now),
-    district: districtOf({ address: text }),
+    district,
+    city: 'almaty', // the person changes it in the draft; see cityOf for why it isn't read from the text
     address: address ? clean(address).replace(TIME_TAIL, '').slice(0, 200) : null,
     attrs: validAttrs(extractFromText(text)),
     source: SOURCES.includes(source) && source !== 'lapka' ? source : sourceOf(source_url),
