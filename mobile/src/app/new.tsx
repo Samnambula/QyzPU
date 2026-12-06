@@ -31,6 +31,11 @@ type Analysis = {
 };
 
 const MAX_MEDIA = 10; // server: MAX_MEDIA in routes/ads.js
+// Several photos and videos from the gallery; a minute of medium-quality video stays under the server's 50 MB.
+const MANY: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, orderedSelection: true, quality: 0.7,
+  videoMaxDuration: 60, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+};
 
 /** Text result over the photo's guesses — the same rule as mergeAttrs/sourcesOf in server/src/attrs.js and routes/recognition.js. */
 function withPhotoGuess(fromText: Attrs, fromImage: Attrs) {
@@ -124,12 +129,19 @@ export default function NewAd() {
   const pickPhoto = async (camera: boolean) => {
     const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) return Alert.alert('Нет доступа', camera ? 'Разрешите доступ к камере' : 'Разрешите доступ к фото');
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [1, 1] };
-    const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    // The camera takes one square shot; the gallery lets you pick several at once (cropping only works for one).
+    const r = camera
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [1, 1] })
+      : await ImagePicker.launchImageLibraryAsync({ ...MANY, selectionLimit: 1 + MAX_MEDIA - media.length });
     if (r.canceled) return;
-    setLocalPhoto(r.assets[0].uri);
-    setPhoto(null); // if the upload below fails, save() retries it
-    analyze(r.assets[0].uri);
+    // The first photo is the main one (recognition and matching use it), the rest go to «Ещё фото и видео».
+    const main = r.assets.find((a) => a.type !== 'video');
+    if (main) {
+      setLocalPhoto(main.uri);
+      setPhoto(null); // if the upload below fails, save() retries it
+      analyze(main.uri);
+    }
+    uploadMedia(r.assets.filter((a) => a !== main));
   };
 
   /** More photos and videos: uploaded one by one right away, so «Опубликовать» only sends their names. */
@@ -138,12 +150,12 @@ export default function NewAd() {
     if (!perm.granted) return Alert.alert('Нет доступа', 'Разрешите доступ к фото');
     const left = MAX_MEDIA - media.length;
     if (left <= 0) return Alert.alert(`Можно добавить до ${MAX_MEDIA} файлов`);
-    const r = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, selectionLimit: left, quality: 0.7,
-      videoMaxDuration: 60, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium, // keeps a minute under the 50 MB limit
-    });
-    if (r.canceled) return;
-    for (const a of r.assets.slice(0, left)) {
+    const r = await ImagePicker.launchImageLibraryAsync({ ...MANY, selectionLimit: left });
+    if (!r.canceled) uploadMedia(r.assets);
+  };
+
+  const uploadMedia = async (assets: ImagePicker.ImagePickerAsset[]) => {
+    for (const a of assets.slice(0, MAX_MEDIA - media.length)) {
       setUploading((n) => n + 1);
       try {
         const { file } = await api<{ file: string }>('/media', { form: photoForm(a.uri, {}, 'file') });
@@ -214,6 +226,7 @@ export default function NewAd() {
               <Pressable style={[s.btnGhost, { flex: 1 }]} onPress={() => pickPhoto(false)}><Ionicons name="images" size={18} /><Text style={s.btnGhostText}>Галерея</Text></Pressable>
             </View>
           )}
+          {!localPhoto && !photo && <Text style={[s.muted, { marginTop: 6 }]}>В галерее можно выбрать сразу несколько: первое фото станет главным.</Text>}
           <Text style={s.label}>Ещё фото и видео</Text>
           <MediaStrip files={media} onRemove={(f) => setMedia((m) => m.filter((x) => x !== f))} />
           <Pressable style={s.btnGhost} onPress={addMedia} disabled={uploading > 0 || media.length >= MAX_MEDIA}>
