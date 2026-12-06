@@ -4,6 +4,22 @@ import {
 
 const MAX_MEDIA = 10; // server: MAX_MEDIA in routes/ads.js
 /** An ad's extra photos and videos; `remove` adds a × to each (the create/edit form). */
+/** All photos and videos of an ad, one at a time: swipe (or scroll) sideways, arrows on a computer, dots show which one. */
+const carousel = (files, alt) => html`<div class="carousel">
+  <div class="slides">${files.map((f) => html`<div class="slide">${isVideo(f)
+    ? html`<video src="${photoUrl(f)}#t=0.1" controls preload="metadata"></video>` /* #t: Safari then draws a frame instead of a blank box */
+    : html`<img src="${photoUrl(f)}" alt="${alt}">`}</div>`)}</div>
+  ${files.length > 1 ? html`<button type="button" class="nav prev" data-slide="-1" aria-label="Предыдущее">‹</button>
+    <button type="button" class="nav next" data-slide="1" aria-label="Следующее">›</button>
+    <div class="dots">${files.map((_, i) => html`<span class="${i ? '' : 'on'}"></span>`)}</div>` : ''}</div>`;
+function bindCarousel(root) {
+  const box = $('.carousel .slides', root);
+  if (!box) return;
+  const dots = $$('.carousel .dots span', root);
+  box.onscroll = () => { const i = Math.round(box.scrollLeft / box.clientWidth); dots.forEach((d, j) => d.classList.toggle('on', i === j)); };
+  for (const b of $$('.carousel [data-slide]', root)) b.onclick = () => box.scrollBy({ left: Number(b.dataset.slide) * box.clientWidth, behavior: 'smooth' });
+}
+
 const mediaGrid = (files, remove) => html`<div class="media-grid">${files.map((f) => html`<div class="media-item">
   ${isVideo(f) ? html`<video src="${photoUrl(f)}#t=0.1" controls preload="metadata"></video>` /* #t: Safari then draws a frame instead of a blank box */
     : html`<a href="${photoUrl(f)}" target="_blank" rel="noopener"><img src="${photoUrl(f)}" alt="" loading="lazy"></a>`}
@@ -177,12 +193,12 @@ async function adPage(root, id) {
   const external = isExternal(ad);
   const original = safeUrl(ad.source_url);
   const when = ad.lost_at ? `${ad.category === 'lost' ? 'Потерялся' : ad.category === 'found' ? 'Найден' : ''} ${dateTime(ad.lost_at)}` : `Опубликовано ${dateTime(ad.created_at)}`;
+  const slides = [ad.photo, ...(ad.media ?? [])].filter(Boolean); // the main photo first
   render(root, html`<div class="ad-page">
     <a class="muted" href="javascript:history.back()">← Назад</a>
     <div class="ad-layout">
       <div class="ad-media">
-        ${ad.photo ? html`<img class="ad-photo" src="${photoUrl(ad.photo)}" alt="${ad.title}">` : ad.media?.length ? '' : html`<div class="noimg big">Нет фото</div>`}
-        ${ad.media?.length ? mediaGrid(ad.media) : ''}
+        ${slides.length ? carousel(slides, ad.title) : html`<div class="noimg big">Нет фото</div>`}
         ${hasPlace ? html`<div class="ad-map"></div>` : ''}
       </div>
       <div class="ad-info card">
@@ -220,6 +236,7 @@ async function adPage(root, id) {
 
   const m = hasPlace && makeMap($('.ad-map', root), { center: ad, zoom: 15, still: true, markers: adMarkers([ad]) });
   const on = (sel, fn) => { const el = $(sel, root); if (el) el.onclick = fn; };
+  bindCarousel(root);
   on('[data-login]', askLogin);
   on('[data-chat]', () => (session.user ? attempt(async () => { location.hash = `#/chats/${(await api(`/ads/${ad.id}/chat`, { body: {} })).id}`; }) : askLogin()));
   on('[data-status]', () => attempt(async () => { await api(`/ads/${ad.id}`, { method: 'PATCH', body: { status: ad.status === 'active' ? 'closed' : 'active' } }); adPage(root, id); }));
@@ -280,8 +297,8 @@ async function newAd(root, _id, query) {
         </div>
         <div>
           ${st.category !== 'adopt_wish' ? html`<label class="label">Фото — по нему ищем похожих</label>
-            <label class="photo-drop">${st.photo ? html`<img src="${photoUrl(st.photo)}" alt="">` : html`<span>Выберите или перетащите фото</span>`}
-              <input type="file" name="photo" accept="image/*" hidden></label>
+            <label class="photo-drop">${st.photo ? html`<img src="${photoUrl(st.photo)}" alt="">` : html`<span>Выберите или перетащите фото — можно сразу несколько, первое станет главным</span>`}
+              <input type="file" name="photo" accept="image/*,video/*" multiple hidden></label>
             <label class="label">Ещё фото и видео (${st.media.length}/${MAX_MEDIA})</label>
             ${mediaGrid(st.media, true)}
             ${st.media.length < MAX_MEDIA ? html`<label class="btn ghost media-add">Добавить фото или видео
@@ -344,31 +361,34 @@ async function newAd(root, _id, query) {
       draw();
     };
     $('[data-analyze]', form).onclick = () => analyze();
+    // Extra photos and videos go up one by one right away; the ad then only carries their names.
+    const addFiles = async (files) => {
+      sync();
+      const btn = $('.media-add', form);
+      if (btn && files.length) btn.firstChild.textContent = 'Загружаем…';
+      for (const f of files.slice(0, MAX_MEDIA - st.media.length)) {
+        const fd = new FormData();
+        fd.append('file', f);
+        const r = await attempt(() => api('/media', { form: fd }));
+        if (r) st.media.push(r.file);
+      }
+    };
+    // Several files at once: the first photo is the main one (recognition and matching use it), the rest go to the gallery.
+    const pickMany = async (files) => {
+      const main = files.find((f) => f.type.startsWith('image/'));
+      await addFiles(files.filter((f) => f !== main));
+      if (main) analyze(main); else draw();
+    };
     const fileInput = $('[name=photo]', form);
     if (fileInput) {
-      fileInput.onchange = () => fileInput.files[0] && analyze(fileInput.files[0]);
+      fileInput.onchange = () => fileInput.files.length && pickMany([...fileInput.files]);
       const drop = $('.photo-drop', form);
       drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
       drop.ondragleave = () => drop.classList.remove('over');
-      drop.ondrop = (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('image/')) analyze(f); };
+      drop.ondrop = (e) => { e.preventDefault(); const files = [...e.dataTransfer.files].filter((f) => /^(image|video)\//.test(f.type)); if (files.length) pickMany(files); };
     }
-
-    // Extra photos and videos go up one by one right away; the ad then only carries their names.
     const mediaInput = $('[name=media]', form);
-    if (mediaInput) {
-      mediaInput.onchange = async () => {
-        sync();
-        const files = [...mediaInput.files].slice(0, MAX_MEDIA - st.media.length);
-        $('.media-add', form).firstChild.textContent = 'Загружаем…';
-        for (const f of files) {
-          const fd = new FormData();
-          fd.append('file', f);
-          const r = await attempt(() => api('/media', { form: fd }));
-          if (r) st.media.push(r.file);
-        }
-        draw();
-      };
-    }
+    if (mediaInput) mediaInput.onchange = async () => { await addFiles([...mediaInput.files]); draw(); };
     for (const b of $$('[data-remove]', form)) b.onclick = () => { sync(); st.media = st.media.filter((f) => f !== b.dataset.remove); draw(); };
 
     form.onsubmit = async (e) => {
