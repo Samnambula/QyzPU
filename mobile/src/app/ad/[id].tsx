@@ -8,7 +8,8 @@ import { formatDateTime } from '@/components/DateTimeField';
 import { MapView } from '@/components/MapView';
 import { AdMatches } from '@/components/AdMatches';
 import { openChat } from '@/components/MatchCard';
-import { Ad, api, Match, photoUrl } from '@/lib/api';
+import { MediaStrip } from '@/components/MediaStrip';
+import { Ad, api, isVideo, Match, photoUrl } from '@/lib/api';
 import { CITIES, DISTRICT, isExternal, SOURCE } from '@/lib/catalog';
 import { shareFlyer } from '@/lib/flyer';
 import { attrsText, C, CATEGORY, money, s } from '@/lib/ui';
@@ -19,6 +20,7 @@ export default function AdScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [ad, setAd] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState<string | null>(null); // photo from the gallery shown in the big frame
 
   const load = useCallback(() => { api<Detail>(`/ads/${id}`).then(setAd, (e) => Alert.alert('Ошибка', e.message)); }, [id]);
   useFocusEffect(load);
@@ -36,7 +38,14 @@ export default function AdScreen() {
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 48 }}>
       <Stack.Screen options={{ title: CATEGORY[ad.category].short }} />
-      {ad.photo && <Image source={{ uri: photoUrl(ad.photo) }} style={{ width: '100%', aspectRatio: 1 }} contentFit="cover" />}
+      {(shown ?? ad.photo) && <Image source={{ uri: photoUrl(shown ?? ad.photo) }} style={{ width: '100%', aspectRatio: 1 }} contentFit="cover" />}
+      {!!ad.media?.length && (
+        <View style={{ paddingHorizontal: 16 }}>
+          {/* The main photo first, so the owner can go back to it; a video opens in the phone's player. */}
+          <MediaStrip files={[...(ad.photo ? [ad.photo] : []), ...ad.media]} selected={shown ?? ad.photo}
+            onOpen={(f) => (isVideo(f) ? Linking.openURL(photoUrl(f)!) : setShown(f))} />
+        </View>
+      )}
       <View style={{ padding: 16, gap: 10 }}>
         <View style={s.row}>
           <CategoryBadge category={ad.category} />

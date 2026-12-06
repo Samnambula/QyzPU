@@ -12,6 +12,7 @@ import { ALMATY, MapView } from '@/components/MapView';
 import { Ad, api, Attrs, Category, photoForm, photoUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cityCentre, cityKey } from '@/lib/catalog';
+import { MediaStrip } from '@/components/MediaStrip';
 import { RecognitionSummary } from '@/components/RecognitionSummary';
 import { BREEDS_BY_SPECIES, C, CATEGORY, s } from '@/lib/ui';
 
@@ -28,6 +29,8 @@ type Analysis = {
   photo: string | null; attrs: Attrs; fromText: Attrs; fromImage: Attrs;
   confidence: Record<string, number>; sources: Record<string, 'photo' | 'text' | 'both'>; title_suggestion: string | null;
 };
+
+const MAX_MEDIA = 10; // server: MAX_MEDIA in routes/ads.js
 
 /** Text result over the photo's guesses — the same rule as mergeAttrs/sourcesOf in server/src/attrs.js and routes/recognition.js. */
 function withPhotoGuess(fromText: Attrs, fromImage: Attrs) {
@@ -49,6 +52,8 @@ export default function NewAd() {
   const [category, setCategory] = useState<Category>('lost');
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null>(null); // server filename after upload
+  const [media, setMedia] = useState<string[]>([]); // extra photos and videos, already uploaded (POST /api/media)
+  const [uploading, setUploading] = useState(0);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [attrs, setAttrs] = useState<Attrs>({});
@@ -71,7 +76,7 @@ export default function NewAd() {
     if (!id) return;
     api<Ad>(`/ads/${id}`).then((ad) => {
       setCategory(ad.category); setTitle(ad.title); setDescription(ad.description); setAttrs(ad.attrs);
-      setPhoto(ad.photo); setPhone(ad.phone); setReward(ad.reward ? String(ad.reward) : '');
+      setPhoto(ad.photo); setMedia(ad.media ?? []); setPhone(ad.phone); setReward(ad.reward ? String(ad.reward) : '');
       if (ad.lost_at) setLostAt(new Date(ad.lost_at));
       if (ad.lat != null && ad.lng != null) setPoint({ lat: ad.lat, lng: ad.lng });
       setAddress(ad.address ?? '');
@@ -127,6 +132,30 @@ export default function NewAd() {
     analyze(r.assets[0].uri);
   };
 
+  /** More photos and videos: uploaded one by one right away, so «Опубликовать» only sends their names. */
+  const addMedia = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return Alert.alert('Нет доступа', 'Разрешите доступ к фото');
+    const left = MAX_MEDIA - media.length;
+    if (left <= 0) return Alert.alert(`Можно добавить до ${MAX_MEDIA} файлов`);
+    const r = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, selectionLimit: left, quality: 0.7,
+      videoMaxDuration: 60, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium, // keeps a minute under the 50 MB limit
+    });
+    if (r.canceled) return;
+    for (const a of r.assets.slice(0, left)) {
+      setUploading((n) => n + 1);
+      try {
+        const { file } = await api<{ file: string }>('/media', { form: photoForm(a.uri, {}, 'file') });
+        setMedia((m) => [...m, file]);
+      } catch (e: any) {
+        Alert.alert('Не удалось загрузить', e.message);
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
+  };
+
   const myLocation = async () => {
     const { granted } = await Location.requestForegroundPermissionsAsync();
     if (!granted) return Alert.alert('Нет доступа к геолокации');
@@ -149,7 +178,7 @@ export default function NewAd() {
       const ad = await api<{ id: number }>(id ? `/ads/${id}` : '/ads', {
         method: id ? 'PUT' : 'POST',
         body: {
-          category, city, title, description, phone, attrs, photo: uploaded,
+          category, city, title, description, phone, attrs, photo: uploaded, media: category === 'adopt_wish' ? [] : media,
           reward: category === 'lost' && reward ? Number(reward.replace(/\D/g, '')) : null,
           lost_at: withTime ? lostAt.getTime() : null,
           lat: withPlace ? point?.lat : null, lng: withPlace ? point?.lng : null, address: withPlace ? address : null,
@@ -185,6 +214,12 @@ export default function NewAd() {
               <Pressable style={[s.btnGhost, { flex: 1 }]} onPress={() => pickPhoto(false)}><Ionicons name="images" size={18} /><Text style={s.btnGhostText}>Галерея</Text></Pressable>
             </View>
           )}
+          <Text style={s.label}>Ещё фото и видео</Text>
+          <MediaStrip files={media} onRemove={(f) => setMedia((m) => m.filter((x) => x !== f))} />
+          <Pressable style={s.btnGhost} onPress={addMedia} disabled={uploading > 0 || media.length >= MAX_MEDIA}>
+            {uploading > 0 ? <ActivityIndicator color={C.primary} /> : <Ionicons name="add-circle-outline" size={18} />}
+            <Text style={s.btnGhostText}>{uploading > 0 ? 'Загружаем…' : `Добавить фото или видео (${media.length}/${MAX_MEDIA})`}</Text>
+          </Pressable>
         </>
       )}
 
