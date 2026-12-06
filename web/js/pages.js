@@ -5,7 +5,7 @@ import {
 const MAX_MEDIA = 10; // server: MAX_MEDIA in routes/ads.js
 /** An ad's extra photos and videos; `remove` adds a × to each (the create/edit form). */
 const mediaGrid = (files, remove) => html`<div class="media-grid">${files.map((f) => html`<div class="media-item">
-  ${isVideo(f) ? html`<video src="${photoUrl(f)}" controls preload="metadata"></video>`
+  ${isVideo(f) ? html`<video src="${photoUrl(f)}#t=0.1" controls preload="metadata"></video>` /* #t: Safari then draws a frame instead of a blank box */
     : html`<a href="${photoUrl(f)}" target="_blank" rel="noopener"><img src="${photoUrl(f)}" alt="" loading="lazy"></a>`}
   ${remove ? html`<button type="button" class="media-x" data-remove="${f}" title="Убрать">×</button>` : ''}</div>`)}</div>`;
 import { askLogin, initial, session, signOut } from './app.js';
