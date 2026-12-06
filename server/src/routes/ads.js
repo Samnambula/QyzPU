@@ -4,7 +4,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFromText, validAttrs } from '../attrs.js';
 import { addCityColumn, CITIES, cityOf, districtOf, DISTRICTS, fillDistricts, sourceOf, SOURCES } from '../catalog.js';
-import { CATEGORIES, getAd, HttpError, now, num, str, UPLOADS } from '../common.js';
+import { CATEGORIES, getAd, HttpError, media as mediaUpload, now, num, str, UPLOADS } from '../common.js';
 import { adFor, adFromRow, db, publicAd } from '../db.js';
 import { parseExternal } from '../import.js';
 import { haversineKm } from '../match.js';
@@ -24,11 +24,23 @@ function sourceUrl(v) {
   return url;
 }
 
+const MAX_MEDIA = 10;
+/** A file name the server gave out (random hex + extension) that is still in uploads/. */
+const uploaded = (f) => typeof f === 'string' && /^[\w-]+(\.\w+)?$/.test(f) && existsSync(join(UPLOADS, f));
+
+/** One extra photo or video of an ad: uploaded first, then its name goes into the ad's `media`. */
+adsRouter.post('/media', mediaUpload.single('file'), (req, res) => {
+  if (!req.file) throw new HttpError(400, 'Нужно фото или видео (до 50 МБ)');
+  res.status(201).json({ file: req.file.filename });
+});
+
 /** Validated editable fields of an ad (shared by create and edit; on edit, `old` keeps where the ad came from). */
 function adFields(b, user, old) {
   if (!CATEGORIES.includes(b.category)) throw new HttpError(400, 'Неизвестная категория');
   const photo = str(b.photo, 100, 'Фото');
-  if (photo && (!/^[\w.-]+$/.test(photo) || !existsSync(join(UPLOADS, photo)))) throw new HttpError(400, 'Фото не найдено');
+  if (photo && !uploaded(photo)) throw new HttpError(400, 'Фото не найдено');
+  const media = b.media === undefined ? old?.media ?? [] : b.media; // an edit without the field keeps the gallery
+  if (!Array.isArray(media) || media.length > MAX_MEDIA || !media.every(uploaded)) throw new HttpError(400, `Можно до ${MAX_MEDIA} файлов, загруженных через Лапку`);
   const description = str(b.description, 3000, 'Описание') ?? '';
   const title = str(b.title, 120, 'Название', true);
   const lost_at = num(b.lost_at);
@@ -47,7 +59,7 @@ function adFields(b, user, old) {
     category: b.category, title, description,
     // A post from another platform without a phone must not get the phone of whoever moved it here.
     phone: str(b.phone, 20, 'Телефон') ?? (source === 'lapka' ? user.phone : ''), reward: num(b.reward), lost_at,
-    lat, lng, address, photo, source, source_url, district, city,
+    lat, lng, address, photo, media, source, source_url, district, city,
     // Fall back to text extraction if the client skipped the recognition step.
     attrs: validAttrs(b.attrs && Object.keys(b.attrs).length ? b.attrs : extractFromText(`${title} ${description}`)),
   };
@@ -79,10 +91,10 @@ adsRouter.post('/ads', async (req, res) => {
   const duplicate_of = ad.source !== 'lapka' && req.body.force !== true && duplicateOf(ad);
   if (duplicate_of) return res.status(409).json({ error: 'Это объявление уже есть в каталоге', duplicate_of });
   ad.embedding = await embeddingFor(ad);
-  const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at, district, source, source_url, city)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
+  const { lastInsertRowid } = db.prepare(`INSERT INTO ads (user_id, category, title, description, phone, reward, lost_at, lat, lng, address, photo, attrs, embedding, created_at, district, source, source_url, city, media)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(ad.user_id, ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at,
     ad.lat, ad.lng, ad.address, ad.photo, JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.created_at,
-    ad.district, ad.source, ad.source_url, ad.city);
+    ad.district, ad.source, ad.source_url, ad.city, JSON.stringify(ad.media));
   ad.id = Number(lastInsertRowid);
   runMatching(ad);
   res.status(201).json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });
@@ -143,9 +155,9 @@ adsRouter.put('/ads/:id', async (req, res) => {
   const looksChanged = ad.photo !== old.photo || ad.category !== old.category || JSON.stringify(ad.attrs) !== JSON.stringify(old.attrs);
   if (looksChanged) ad.embedding = await embeddingFor(ad);
   db.prepare(`UPDATE ads SET category=?, title=?, description=?, phone=?, reward=?, lost_at=?, lat=?, lng=?, address=?, photo=?, attrs=?, embedding=?,
-    district=?, source=?, source_url=?, city=? WHERE id=?`)
+    district=?, source=?, source_url=?, city=?, media=? WHERE id=?`)
     .run(ad.category, ad.title, ad.description, ad.phone, ad.reward, ad.lost_at, ad.lat, ad.lng, ad.address, ad.photo,
-      JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.district, ad.source, ad.source_url, ad.city, ad.id);
+      JSON.stringify(ad.attrs), ad.embedding && JSON.stringify(ad.embedding), ad.district, ad.source, ad.source_url, ad.city, JSON.stringify(ad.media), ad.id);
   db.prepare("DELETE FROM matches WHERE (ad_id = ? OR other_id = ?) AND seeker_status = 'new' AND finder_status = 'new'").run(ad.id, ad.id);
   if (ad.status === 'active') runMatching(ad);
   res.json({ ...publicAd(ad), matches: SEEKER.has(ad.category) ? matchesFor(ad.id, req.user.id) : [] });
@@ -168,7 +180,7 @@ export function deleteAd(ad) {
     db.exec('ROLLBACK');
     throw e;
   }
-  for (const f of [ad.photo, ...files].filter(Boolean)) rmSync(join(UPLOADS, f), { force: true });
+  for (const f of [ad.photo, ...(ad.media ?? []), ...files].filter(Boolean)) rmSync(join(UPLOADS, f), { force: true });
 }
 
 adsRouter.delete('/ads/:id', (req, res) => {

@@ -9,6 +9,8 @@ let token: string | null = null;
 export const setToken = (t: string | null) => { token = t; };
 
 export const photoUrl = (photo?: string | null) => (photo ? `${API_URL}/uploads/${photo}` : undefined);
+/** An ad's extra file (Ad.media) is a video when its extension says so (server: VIDEO_EXT in common.js). */
+export const isVideo = (file: string) => /\.(mp4|mov|m4v|webm|3gp)$/i.test(file);
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
   const res = await fetch(`${API_URL}/api${path}`, {
@@ -41,7 +43,7 @@ export type Attrs = {
 export type Ad = {
   id: number; user_id: number; category: Category; title: string; description: string; phone: string;
   reward: number | null; lost_at: number | null; lat: number | null; lng: number | null; address: string | null;
-  photo: string | null; attrs: Attrs; status: 'active' | 'closed'; created_at: number;
+  photo: string | null; media?: string[]; attrs: Attrs; status: 'active' | 'closed'; created_at: number;
   district?: string | null; source?: string; source_url?: string | null;
   city?: string | null; // key of CITIES in lib/catalog.ts; null = unknown
 };

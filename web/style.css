@@ -118,6 +118,12 @@ main.bleed { padding: 0; overflow: hidden; display: flex; }
 
 .attrs { margin-top: 16px; } .attrs .label:first-of-type { margin-top: 8px; }
 .photo-drop { display: flex; align-items: center; justify-content: center; aspect-ratio: 4/3; border: 2px dashed var(--line); border-radius: 14px; cursor: pointer; overflow: hidden; color: var(--muted); background: var(--card); }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.media-grid:empty { display: none; }
+.media-item { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #212529; }
+.media-item img, .media-item video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.media-add { margin-top: 8px; }
 .photo-drop.over { border-color: var(--primary); } .photo-drop img { width: 100%; height: 100%; object-fit: cover; }
 .pick-map { height: 320px; border-radius: 14px; border: 1px solid var(--line); margin-bottom: 8px; }
 .new-ad .btn.ghost { width: 100%; margin-bottom: 8px; }
