@@ -3,27 +3,47 @@ import {
 } from './api.js';
 
 const MAX_MEDIA = 10; // server: MAX_MEDIA in routes/ads.js
-/** An ad's extra photos and videos; `remove` adds a × to each (the create/edit form). */
 /** All photos and videos of an ad, one at a time: swipe (or scroll) sideways, arrows on a computer, dots show which one. */
 const carousel = (files, alt) => html`<div class="carousel">
   <div class="slides">${files.map((f) => html`<div class="slide">${isVideo(f)
     ? html`<video src="${photoUrl(f)}#t=0.1" controls preload="metadata"></video>` /* #t: Safari then draws a frame instead of a blank box */
-    : html`<img src="${photoUrl(f)}" alt="${alt}">`}</div>`)}</div>
+    : html`<img src="${photoUrl(f)}" alt="${alt}" data-file="${f}">`}</div>`)}</div>
   ${files.length > 1 ? html`<button type="button" class="nav prev" data-slide="-1" aria-label="Предыдущее">‹</button>
     <button type="button" class="nav next" data-slide="1" aria-label="Следующее">›</button>
     <div class="dots">${files.map((_, i) => html`<span class="${i ? '' : 'on'}"></span>`)}</div>` : ''}</div>`;
-function bindCarousel(root) {
+/** Arrows and dots; with `files`, a click on a photo opens it full screen. Returns a function that moves by n slides. */
+function bindCarousel(root, files) {
   const box = $('.carousel .slides', root);
-  if (!box) return;
+  if (!box) return () => {};
   const dots = $$('.carousel .dots span', root);
+  const go = (n) => box.scrollBy({ left: n * box.clientWidth, behavior: 'smooth' });
   box.onscroll = () => { const i = Math.round(box.scrollLeft / box.clientWidth); dots.forEach((d, j) => d.classList.toggle('on', i === j)); };
-  for (const b of $$('.carousel [data-slide]', root)) b.onclick = () => box.scrollBy({ left: Number(b.dataset.slide) * box.clientWidth, behavior: 'smooth' });
+  for (const b of $$('.carousel [data-slide]', root)) b.onclick = () => go(Number(b.dataset.slide));
+  if (files) $$('.slide img', box).forEach((img) => { img.onclick = () => openViewer(files, files.indexOf(img.dataset.file)); });
+  return go;
 }
 
-const mediaGrid = (files, remove) => html`<div class="media-grid">${files.map((f) => html`<div class="media-item">
-  ${isVideo(f) ? html`<video src="${photoUrl(f)}#t=0.1" controls preload="metadata"></video>` /* #t: Safari then draws a frame instead of a blank box */
-    : html`<a href="${photoUrl(f)}" target="_blank" rel="noopener"><img src="${photoUrl(f)}" alt="" loading="lazy"></a>`}
+/** Photos and videos full screen over the page (no new tab): swipe or ←/→, Esc or × closes, videos play here. */
+function openViewer(files, start) {
+  const v = document.createElement('div');
+  v.className = 'viewer';
+  render(v, html`<button type="button" class="viewer-x" aria-label="Закрыть">×</button>${carousel(files, '')}`);
+  document.body.append(v);
+  const go = bindCarousel(v);
+  $('.slides', v).scrollLeft = start * $('.slides', v).clientWidth;
+  const keys = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
+  const close = () => { v.remove(); document.removeEventListener('keydown', keys); };
+  document.addEventListener('keydown', keys);
+  $('.viewer-x', v).onclick = close;
+  v.onclick = (e) => { if (e.target === v || e.target.classList.contains('slide')) close(); }; // a click beside the photo
+}
+
+/** An ad's extra photos and videos as tiles; `remove` adds a × to each (the create/edit form). A click opens the viewer. */
+const mediaGrid = (files, remove) => html`<div class="media-grid">${files.map((f, i) => html`<div class="media-item${isVideo(f) ? ' video' : ''}" data-view="${i}">
+  ${isVideo(f) ? html`<video src="${photoUrl(f)}#t=0.1" preload="metadata" muted></video>` /* #t: Safari then draws a frame instead of a blank box */
+    : html`<img src="${photoUrl(f)}" alt="" loading="lazy">`}
   ${remove ? html`<button type="button" class="media-x" data-remove="${f}" title="Убрать">×</button>` : ''}</div>`)}</div>`;
+const bindGrid = (root, files) => $$('[data-view]', root).forEach((t) => { t.onclick = (e) => { if (!e.target.closest('.media-x')) openViewer(files, Number(t.dataset.view)); }; });
 import { askLogin, initial, session, signOut } from './app.js';
 import {
   $, $$, adCard, adMarkers, ALMATY, attempt, badge, bindChips, bindDecisions, chips, chipValue, cityCentre, citySelect, here, html, icon, makeMap,
@@ -236,7 +256,7 @@ async function adPage(root, id) {
 
   const m = hasPlace && makeMap($('.ad-map', root), { center: ad, zoom: 15, still: true, markers: adMarkers([ad]) });
   const on = (sel, fn) => { const el = $(sel, root); if (el) el.onclick = fn; };
-  bindCarousel(root);
+  bindCarousel(root, slides);
   on('[data-login]', askLogin);
   on('[data-chat]', () => (session.user ? attempt(async () => { location.hash = `#/chats/${(await api(`/ads/${ad.id}/chat`, { body: {} })).id}`; }) : askLogin()));
   on('[data-status]', () => attempt(async () => { await api(`/ads/${ad.id}`, { method: 'PATCH', body: { status: ad.status === 'active' ? 'closed' : 'active' } }); adPage(root, id); }));
@@ -389,6 +409,7 @@ async function newAd(root, _id, query) {
     }
     const mediaInput = $('[name=media]', form);
     if (mediaInput) mediaInput.onchange = async () => { await addFiles([...mediaInput.files]); draw(); };
+    bindGrid(form, st.media);
     for (const b of $$('[data-remove]', form)) b.onclick = () => { sync(); st.media = st.media.filter((f) => f !== b.dataset.remove); draw(); };
 
     form.onsubmit = async (e) => {
@@ -467,7 +488,7 @@ async function chats(root, id) {
       lastId = m.id;
       const mine = m.user_id === session.user.id, url = m.file && photoUrl(m.file);
       box.insertAdjacentHTML('beforeend', String(html`<div class="bubble${mine ? ' mine' : ''}">
-        ${url && m.file_type === 'image' ? html`<a href="${url}" target="_blank"><img src="${url}" alt="Фото"></a>` : ''}
+        ${url && m.file_type === 'image' ? html`<img src="${url}" alt="Фото" data-zoom="${m.file}">` : ''}
         ${url && m.file_type !== 'image' ? html`<a href="${url}" download>Файл: ${m.file_name}</a>` : ''}
         ${m.text ? html`<div class="pre">${m.text}</div>` : ''}
         <time>${new Date(m.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
@@ -475,6 +496,7 @@ async function chats(root, id) {
     }
     if (atBottom || msgs.some((m) => m.user_id === session.user.id)) box.scrollTop = box.scrollHeight;
   };
+  box.onclick = (e) => { const img = e.target.closest('img[data-zoom]'); if (img) openViewer([img.dataset.zoom], 0); }; // photo full screen, not a new tab
   // shortcut: polls every 3 s like the mobile app; switch to WebSocket if chats get busy.
   const tick = () => api(`/chats/${id}/messages?after=${lastId}`).then(add, () => {});
   await tick();

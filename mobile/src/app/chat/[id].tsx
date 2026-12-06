@@ -8,6 +8,7 @@ import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MediaViewer } from '@/components/MediaStrip';
 import { api, photoForm, photoUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { C, s } from '@/lib/ui';
@@ -135,13 +136,15 @@ function Bubble({ m, mine }: { m: Message; mine: boolean }) {
   const url = m.file ? photoUrl(m.file)! : null;
   const image = m.file_type === 'image';
   const pad = image ? 8 : 0;
+  const [viewing, setViewing] = useState(false);
   return (
     <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', backgroundColor: mine ? C.primary : C.card, borderRadius: 14, paddingHorizontal: image ? 4 : 12, paddingVertical: image ? 4 : 8, borderWidth: mine ? 0 : 1, borderColor: C.line, gap: 6 }}>
       {url && image && (
-        <Pressable onPress={() => Linking.openURL(url)} accessibilityLabel="Открыть фото">
+        <Pressable onPress={() => setViewing(true)} accessibilityLabel="Открыть фото на весь экран">
           <Image source={{ uri: url }} style={{ width: 220, height: 220, borderRadius: 10 }} contentFit="cover" />
         </Pressable>
       )}
+      {viewing && m.file && <MediaViewer files={[m.file]} start={0} onClose={() => setViewing(false)} />}
       {url && !image && (
         <Pressable onPress={() => Linking.openURL(url)} style={s.row} accessibilityLabel={`Открыть файл ${m.file_name}`}>
           <Ionicons name="document-text" size={28} color={mine ? '#fff' : C.primary} />
