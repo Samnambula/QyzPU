@@ -63,7 +63,8 @@ for (const [col, type] of Object.entries(USER_COLUMNS)) { // constants from this
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL');
 // Contract fields (docs/team/CONTRACT.md §2): district and source of an ad, structured match explanations.
 const NEW_COLUMNS = {
-  ads: { district: 'TEXT', source: "TEXT NOT NULL DEFAULT 'lapka'", source_url: 'TEXT' },
+  // media: JSON array of extra photo/video file names in uploads/ (the main photo stays in `photo`: CLIP and cards use it).
+  ads: { district: 'TEXT', source: "TEXT NOT NULL DEFAULT 'lapka'", source_url: 'TEXT', media: "TEXT NOT NULL DEFAULT '[]'" },
   matches: { signals: 'TEXT', decided_at: 'INTEGER' },
 };
 for (const [t, defs] of Object.entries(NEW_COLUMNS)) { // constants from this file, never user input
@@ -88,7 +89,7 @@ for (const m of db.prepare("SELECT id, text, file_name FROM messages WHERE text 
 /** Row → API object (JSON columns parsed, embedding kept server-side). */
 export function adFromRow(r) {
   if (!r) return r;
-  return { ...r, attrs: JSON.parse(r.attrs), embedding: r.embedding ? JSON.parse(r.embedding) : null };
+  return { ...r, attrs: JSON.parse(r.attrs), media: JSON.parse(r.media ?? '[]'), embedding: r.embedding ? JSON.parse(r.embedding) : null };
 }
 export const publicAd = ({ embedding, ...ad }) => ad;
 /** For whoever reads the catalog: guests (not signed in) get no owners' phones, so bots can't collect them. */

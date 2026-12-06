@@ -25,7 +25,7 @@ app.use(cors());
 app.use(express.json({ limit: '100kb' }));
 // Chat files can be anything: only images are shown inline, the rest is forced to download (no HTML/SVG served as a page).
 app.use('/uploads', express.static(UPLOADS, {
-  setHeaders: (res, path) => { if (!/\.(jpe?g|png|webp|gif)$/i.test(path)) res.setHeader('Content-Disposition', 'attachment'); },
+  setHeaders: (res, path) => { if (!/\.(jpe?g|png|webp|gif|mp4|mov|m4v|webm|3gp)$/i.test(path)) res.setHeader('Content-Disposition', 'attachment'); },
 }));
 // Desktop web app (web/): static files, same origin as the API.
 // no-cache = revalidate by ETag: ES modules are imported without version tags, so a stale one would mix with fresh ones.

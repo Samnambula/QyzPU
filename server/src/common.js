@@ -21,6 +21,10 @@ const storage = multer.diskStorage({
 // Some clients send photos as application/octet-stream, so the extension counts too.
 export const isImage = (file) => file.mimetype.startsWith('image/') || IMAGE_EXT.test(file.originalname);
 export const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, isImage(file)) });
+// Extra photos and videos of an ad (POST /api/media). Phones record ~1 MB per second of video, hence 50 MB.
+export const VIDEO_EXT = /\.(mp4|mov|m4v|webm|3gp)$/i;
+const isVideo = (file) => file.mimetype.startsWith('video/') || VIDEO_EXT.test(file.originalname);
+export const media = multer({ storage, limits: { fileSize: 50 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, isImage(file) || isVideo(file)) });
 export const attachment = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
 
 export const now = () => Date.now();
