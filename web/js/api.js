@@ -11,6 +11,8 @@ if (legacy) {
 }
 
 export const photoUrl = (photo) => (photo ? `/uploads/${encodeURIComponent(photo)}` : null);
+/** An ad's extra file (ad.media) is a video when its extension says so (server: VIDEO_EXT in common.js). */
+export const isVideo = (file) => /\.(mp4|mov|m4v|webm|3gp)$/i.test(file);
 
 /** JSON in, JSON out; a FormData body goes as multipart. Errors carry the server's Russian text and the body. */
 export async function api(path, { method, body, form } = {}) {

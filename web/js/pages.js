@@ -1,6 +1,13 @@
 import {
-  ago, api, ATTR, attrsText, CATEGORY, CITIES, cityKey, dateTime, DISTRICT, districtShort, isExternal, money, noteLink, photoUrl, PLATFORMS, safeUrl, SOURCE,
+  ago, api, ATTR, attrsText, CATEGORY, CITIES, cityKey, dateTime, DISTRICT, districtShort, isExternal, isVideo, money, noteLink, photoUrl, PLATFORMS, safeUrl, SOURCE,
 } from './api.js';
+
+const MAX_MEDIA = 10; // server: MAX_MEDIA in routes/ads.js
+/** An ad's extra photos and videos; `remove` adds a × to each (the create/edit form). */
+const mediaGrid = (files, remove) => html`<div class="media-grid">${files.map((f) => html`<div class="media-item">
+  ${isVideo(f) ? html`<video src="${photoUrl(f)}" controls preload="metadata"></video>`
+    : html`<a href="${photoUrl(f)}" target="_blank" rel="noopener"><img src="${photoUrl(f)}" alt="" loading="lazy"></a>`}
+  ${remove ? html`<button type="button" class="media-x" data-remove="${f}" title="Убрать">×</button>` : ''}</div>`)}</div>`;
 import { askLogin, initial, session, signOut } from './app.js';
 import {
   $, $$, adCard, adMarkers, ALMATY, attempt, badge, bindChips, bindDecisions, chips, chipValue, cityCentre, citySelect, here, html, icon, makeMap,
@@ -174,7 +181,8 @@ async function adPage(root, id) {
     <a class="muted" href="javascript:history.back()">← Назад</a>
     <div class="ad-layout">
       <div class="ad-media">
-        ${ad.photo ? html`<img class="ad-photo" src="${photoUrl(ad.photo)}" alt="${ad.title}">` : html`<div class="noimg big">Нет фото</div>`}
+        ${ad.photo ? html`<img class="ad-photo" src="${photoUrl(ad.photo)}" alt="${ad.title}">` : ad.media?.length ? '' : html`<div class="noimg big">Нет фото</div>`}
+        ${ad.media?.length ? mediaGrid(ad.media) : ''}
         ${hasPlace ? html`<div class="ad-map"></div>` : ''}
       </div>
       <div class="ad-info card">
@@ -241,7 +249,7 @@ const localInput = (ts) => new Date(ts - new Date(ts).getTimezoneOffset() * 6e4)
 
 async function newAd(root, _id, query) {
   const id = query.get('id');
-  const st = { category: 'lost', city: cityKey(session.user.city) ?? 'almaty', title: '', description: '', attrs: {}, photo: null, phone: session.user.phone, reward: '', lost_at: Date.now(), point: null, address: '' };
+  const st = { category: 'lost', city: cityKey(session.user.city) ?? 'almaty', title: '', description: '', attrs: {}, photo: null, media: [], phone: session.user.phone, reward: '', lost_at: Date.now(), point: null, address: '' };
   if (id) {
     const ad = await api(`/ads/${id}`);
     Object.assign(st, ad, { reward: ad.reward ? String(ad.reward) : '', lost_at: ad.lost_at ?? Date.now(), point: ad.lat != null ? { lat: ad.lat, lng: ad.lng } : null, address: ad.address ?? '' });
@@ -273,7 +281,11 @@ async function newAd(root, _id, query) {
         <div>
           ${st.category !== 'adopt_wish' ? html`<label class="label">Фото — по нему ищем похожих</label>
             <label class="photo-drop">${st.photo ? html`<img src="${photoUrl(st.photo)}" alt="">` : html`<span>Выберите или перетащите фото</span>`}
-              <input type="file" name="photo" accept="image/*" hidden></label>` : ''}
+              <input type="file" name="photo" accept="image/*" hidden></label>
+            <label class="label">Ещё фото и видео (${st.media.length}/${MAX_MEDIA})</label>
+            ${mediaGrid(st.media, true)}
+            ${st.media.length < MAX_MEDIA ? html`<label class="btn ghost media-add">Добавить фото или видео
+              <input type="file" name="media" accept="image/*,video/*" multiple hidden></label>` : ''}` : ''}
           ${withPlace ? html`<label class="label">${st.category === 'lost' ? 'Где видели в последний раз' : st.category === 'found' ? 'Где нашли' : 'Район'} — нажмите на карту</label>
             <div class="pick-map"></div>
             <button type="button" class="btn ghost" data-locate>Моё местоположение</button>
@@ -341,6 +353,24 @@ async function newAd(root, _id, query) {
       drop.ondrop = (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('image/')) analyze(f); };
     }
 
+    // Extra photos and videos go up one by one right away; the ad then only carries their names.
+    const mediaInput = $('[name=media]', form);
+    if (mediaInput) {
+      mediaInput.onchange = async () => {
+        sync();
+        const files = [...mediaInput.files].slice(0, MAX_MEDIA - st.media.length);
+        $('.media-add', form).firstChild.textContent = 'Загружаем…';
+        for (const f of files) {
+          const fd = new FormData();
+          fd.append('file', f);
+          const r = await attempt(() => api('/media', { form: fd }));
+          if (r) st.media.push(r.file);
+        }
+        draw();
+      };
+    }
+    for (const b of $$('[data-remove]', form)) b.onclick = () => { sync(); st.media = st.media.filter((f) => f !== b.dataset.remove); draw(); };
+
     form.onsubmit = async (e) => {
       e.preventDefault();
       sync();
@@ -352,6 +382,7 @@ async function newAd(root, _id, query) {
         body: {
           category: st.category, city: st.city, title: st.title, description: st.description, phone: st.phone, attrs: st.attrs,
           photo: st.category === 'adopt_wish' ? null : st.photo,
+          media: st.category === 'adopt_wish' ? [] : st.media,
           reward: st.category === 'lost' && st.reward ? Number(String(st.reward).replace(/\D/g, '')) : null,
           lost_at: withTime ? st.lost_at : null,
           lat: withPlace ? st.point?.lat : null, lng: withPlace ? st.point?.lng : null, address: withPlace ? st.address : null,
