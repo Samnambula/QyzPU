@@ -118,6 +118,16 @@ main.bleed { padding: 0; overflow: hidden; display: flex; }
 
 .attrs { margin-top: 16px; } .attrs .label:first-of-type { margin-top: 8px; }
 .photo-drop { display: flex; align-items: center; justify-content: center; aspect-ratio: 4/3; border: 2px dashed var(--line); border-radius: 14px; cursor: pointer; overflow: hidden; color: var(--muted); background: var(--card); }
+.carousel { position: relative; }
+.carousel .slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-radius: 14px; background: #212529; scrollbar-width: none; }
+.carousel .slides::-webkit-scrollbar { display: none; }
+.carousel .slide { flex: 0 0 100%; scroll-snap-align: center; aspect-ratio: 1; max-height: 600px; display: flex; }
+.carousel .slide img { width: 100%; height: 100%; object-fit: cover; }
+.carousel .slide video { width: 100%; height: 100%; object-fit: contain; }
+.carousel .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.carousel .prev { left: 10px; } .carousel .next { right: 10px; }
+.carousel .dots { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 5px 7px; border-radius: 10px; background: rgba(0,0,0,.35); pointer-events: none; }
+.carousel .dots span { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.45); } .carousel .dots span.on { background: #fff; }
 .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .media-grid:empty { display: none; }
 .media-item { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #212529; }
@@ -265,7 +275,7 @@ h2.flush { margin-top: 0; }
   .map-bar { left: 52px; right: 12px; top: 10px; }
   .map-bar .muted { display: none; }
 
-  .ad-photo { max-height: 360px; } .ad-map { height: 200px; }
+  .ad-photo, .carousel .slide { max-height: 360px; } .ad-map { height: 200px; }
   .pick-map { height: 260px; }
   .smart-row { grid-template-columns: 1fr; } .smart-photo { min-height: 180px; }
   .btn.big { width: 100%; }
